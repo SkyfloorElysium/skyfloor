@@ -195,6 +195,32 @@ test("worst move between checks and the landing candle", () => {
   assert.equal(S.landedAt(S.run(path, { kind: "sky", dir: 1, ...balanced })), -1);
 });
 
+test("reshuffled histories are made of whole days of the real one", () => {
+  const set = walk(9, 24 * 5, 60, 0.05);
+  const path = S.buildPath(set, flatFunding(set, 0.00001));
+  const blocks = S.blocksOf(path, 1440);
+  assert.equal(blocks.length, 5);
+  assert.equal(blocks[0][0], 1);
+  for (let j = 1; j < blocks.length; j++) assert.equal(blocks[j][0], blocks[j - 1][1] + 1);
+  assert.equal(blocks.at(-1)[1], path.price.length - 1);
+
+  const same = S.reshuffle(path, blocks, () => 0); // always the first day
+  const day = blocks[0], dayMove = path.price[day[1]] / path.price[day[0] - 1];
+  assert.equal(same.closeIdx.length, 24 * 5);
+  close(same.price[same.price.length - 1], path.price[0] * dayMove ** 5, 1e-9);
+  let hours = 0, days = 0;
+  for (const f of same.flags) { if (f & S.HOUR) hours++; if (f & S.DAY) days++; }
+  assert.equal(hours, 120);
+  assert.equal(days, 5);
+
+  const a = S.reshuffle(path, blocks, S.rng(42)), b = S.reshuffle(path, blocks, S.rng(42));
+  assert.deepEqual(Array.from(a.price), Array.from(b.price)); // same seed, same history
+  assert.notDeepEqual(Array.from(a.price), Array.from(S.reshuffle(path, blocks, S.rng(43)).price));
+  const o = S.outcome(a, { dir: 1, ...balanced }, {});
+  for (const k of ["sky", "plain", "token", "one"]) assert.ok(Number.isFinite(o[k]) && o[k] >= 0);
+  assert.ok(o.sky >= 750 - 1 || o.skyBelow);
+});
+
 test("helpers: last days, daily volatility, determinism", () => {
   const set = walk(5, 24 * 180, 60, 0.05);
   assert.equal(S.lastDays(set, 90).candles.length, 24 * 90);

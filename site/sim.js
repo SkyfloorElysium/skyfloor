@@ -227,6 +227,71 @@
     return k;
   }
 
+  // Block bootstrap. blocksOf cuts a path into whole blocks of `blockMinutes` (each ends on a candle
+  // close whose time is a multiple of it); reshuffle draws as many blocks at random, with replacement,
+  // and strings their moves, hour and day ends and funding into a new path from the same start price.
+  function blocksOf(path, blockMinutes) {
+    const out = [];
+    let prev = 0;
+    for (let k = 0; k < path.closeIdx.length; k++) {
+      if (path.times[k] % blockMinutes !== 0) continue;
+      const end = path.closeIdx[k];
+      if (end > prev) out.push([prev + 1, end]);
+      prev = end;
+    }
+    return out;
+  }
+
+  function reshuffle(path, blocks, rnd) {
+    const picks = [];
+    let n = 1;
+    for (let j = 0; j < blocks.length; j++) {
+      const b = blocks[Math.floor(rnd() * blocks.length)];
+      picks.push(b);
+      n += b[1] - b[0] + 1;
+    }
+    const price = new Float64Array(n), flags = new Uint8Array(n), fund = new Float64Array(n);
+    price[0] = path.price[0];
+    let i = 1, closes = 0;
+    for (const [a, b] of picks) {
+      for (let s = a; s <= b; s++, i++) {
+        price[i] = price[i - 1] * (path.price[s] / path.price[s - 1]);
+        flags[i] = path.flags[s];
+        fund[i] = path.fund[s];
+        if (flags[i] & CLOSE) closes++;
+      }
+    }
+    const closeIdx = new Int32Array(closes);
+    for (let s = 0, c = 0; s < n; s++) if (flags[s] & CLOSE) closeIdx[c++] = s;
+    return { price, flags, fund, closeIdx, times: null, minutes: path.minutes };
+  }
+
+  // A small seeded random number generator, so the same market always gets the same reshuffles.
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // One reshuffled history: how each way of holding the position ends.
+  function outcome(path, setup, opt) {
+    const dir = setup.dir < 0 ? -1 : 1;
+    const sky = run(path, { kind: "sky", dir, maxLoss: setup.maxLoss, startLev: setup.startLev, cap: Math.max(setup.cap, setup.startLev), lock: !!setup.lock, band: setup.band, react: "move" }, opt);
+    const plain = run(path, { kind: "plain", dir, lev: setup.startLev }, opt);
+    const token = run(path, { kind: "token", dir, lev: setup.startLev }, opt);
+    const one = run(path, { kind: "plain", dir, lev: 1 }, opt);
+    return {
+      sky: sky.end, skyLanded: landedAt(sky) >= 0, skyBelow: sky.gap < 0,
+      plain: plain.end, plainLiq: plain.liq >= 0,
+      token: token.end, one: one.end,
+    };
+  }
+
   // Daily volatility of log returns, from candle closes.
   function dailyVol(set) {
     const c = set.candles;
@@ -240,5 +305,5 @@
     return Math.sqrt(Math.max(0, v) * (1440 / set.minutes));
   }
 
-  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, dailyVol };
+  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, blocksOf, reshuffle, rng, outcome, dailyVol };
 });

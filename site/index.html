@@ -104,6 +104,7 @@ svg:focus-visible{outline:2px solid var(--sky);outline-offset:4px;border-radius:
 .mults{display:grid;gap:20px 28px;grid-template-columns:minmax(0,1fr);margin-top:24px}
 @media(min-width:700px){.mults{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .mult .fig{height:190px;min-height:0}
+.strip{height:clamp(300px,40vh,380px);min-height:0;margin-top:20px}
 .mult h3{margin-bottom:6px}
 .mult p{font-size:15px;margin-top:8px}
 .bad{color:var(--bad);font-weight:600}
@@ -115,6 +116,7 @@ th{font-weight:500;color:var(--muted);font-size:14px}
 th:first-child,td:first-child{text-align:left;padding-left:0}
 td{font-variant-numeric:tabular-nums}
 tr.me td{font-weight:600}
+#outTable th:last-child,#outTable td:last-child{text-align:left;white-space:normal;padding-left:24px}
 td i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:8px}
 .how{display:grid;gap:12px;margin-top:18px}
 .row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 14px;align-items:center}
@@ -178,6 +180,26 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
+
+
+<section class="band alt" id="compare">
+  <div class="wrap">
+    <h2 id="compareTitle">Four ways to hold the same position</h2>
+    <div class="scroll"><table id="table" class="stack"></table></div>
+    <p class="note" style="margin-top:12px" id="costNote"></p>
+  </div>
+</section>
+
+<section class="band" id="outcomes">
+  <div class="wrap">
+    <h2 id="outTitle">What else could have happened</h2>
+    <p class="lede" style="margin-top:12px" id="outLede">The real history is one path out of many. Below, the same days are reshuffled into other histories of the same length, and each dot shows how one of them ended.</p>
+    <div class="fig strip"><svg id="strip" role="img" aria-label="How each way of holding the position ended across reshuffled histories"></svg></div>
+    <p class="status" id="outStatus" role="status"></p>
+    <div class="scroll"><table id="outTable" class="stack"></table></div>
+  </div>
+</section>
+
 <section class="band alt" id="speed">
   <div class="wrap">
     <h2 id="speedTitle">Speed decides whether the floor holds</h2>
@@ -186,15 +208,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="compare">
-  <div class="wrap">
-    <h2 id="compareTitle">Four ways to hold the same position</h2>
-    <div class="scroll"><table id="table" class="stack"></table></div>
-    <p class="note" style="margin-top:12px" id="costNote"></p>
-  </div>
-</section>
-
-<section class="band alt" id="how">
+<section class="band" id="how">
   <div class="wrap cols">
     <div>
       <h2>Skyfloor sizes your position from the cushion above your floor</h2>
@@ -206,7 +220,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="elysium">
+<section class="band alt" id="elysium">
   <div class="wrap">
     <h2>It runs on Elysium because the floor needs a fast, trustless hand</h2>
     <div class="why">
@@ -217,7 +231,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band alt" id="limits">
+<section class="band" id="limits">
   <div class="wrap">
     <h2>What this simulation can't tell you</h2>
     <ul id="limitsList">
@@ -682,8 +696,85 @@ function renderTop() {
   $("#source").textContent = `Prices (${v.per.step} candles) and hourly funding rates from Hyperliquid's public API, ${dateOf(a)} to ${dateOf(b, true)}. Data fetched ${manifest.generatedAt.slice(0, 10)}.`;
 }
 
-function render() { renderTop(); drawMain(); renderSpeed(); renderTable(); renderHow(); }
-const ro = new ResizeObserver(() => { if (view) { drawMain(); if (multDom) drawMults(); } });
+
+// What else could have happened: the same days, reshuffled into other histories
+const OUT_N = 200;
+let outRun = 0, out = null;
+const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const OUT_ROWS = () => {
+  const L = lv(st.startLev);
+  return [["sky", "Skyfloor", "var(--sf)"], ["plain", `Plain ${L}`, "var(--plain)"], ["token", `${L} token`, "var(--token)"], ["one", "1×", "var(--one)"]];
+};
+function startOutcomes() {
+  const v = view, my = ++outRun;
+  const blockMin = v.per.days <= 7 ? 360 : 1440;
+  const blocks = S.blocksOf(v.path, blockMin);
+  const rnd = S.rng(hash(`${v.coin}-${st.period}`));
+  const setup = { dir: st.dir, maxLoss: st.maxLoss, startLev: st.startLev, cap: st.cap, lock: st.lock, band: st.band };
+  out = { res: [], blockMin, blocks: blocks.length, floor: v.res.sky.floorStart, done: false };
+  const step = () => {
+    if (my !== outRun) return;
+    const t0 = performance.now();
+    while (out.res.length < OUT_N && performance.now() - t0 < 35) out.res.push(S.outcome(S.reshuffle(v.path, blocks, rnd), setup, v.opt));
+    out.done = out.res.length >= OUT_N;
+    $("#outStatus").textContent = out.done ? "" : `Replaying history ${out.res.length} of ${OUT_N}`;
+    drawStrip();
+    if (out.done) renderOutcomes(); else setTimeout(step, 0);
+  };
+  step();
+}
+const sorted = (id) => out.res.map((r) => r[id]).sort((a, b) => a - b);
+function drawStrip() {
+  const svg = $("#strip"), W = svg.clientWidth, H = svg.clientHeight;
+  if (!out || !W || !H || !out.res.length) return;
+  const rows = OUT_ROWS(), narrow = W < 520, L = narrow ? 74 : 128, R = 14, T = 30, B = 26;
+  const all = [];
+  for (const r of out.res) for (const [id] of rows) all.push(r[id]);
+  all.sort((a, b) => a - b);
+  const tk = ticks(0, Math.max(all[Math.floor(all.length * 0.97)] || 0, 1200), narrow ? 3 : 5);
+  const x = (val) => L + (Math.min(val, tk.hi) / tk.hi) * (W - L - R);
+  const rowH = (H - T - B) / rows.length;
+  let o = "";
+  for (const t of tk.list) o += `<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H - B}" stroke="var(--rule)"/><text x="${x(t)}" y="${H - 6}" text-anchor="middle">${esc("$" + nf0.format(t))}</text>`;
+  o += `<line x1="${x(out.floor)}" x2="${x(out.floor)}" y1="${T - 6}" y2="${H - B}" stroke="var(--ink)" stroke-width="2"/><text x="${x(out.floor) - 6}" y="${T - 12}" text-anchor="end" class="ink">floor ${esc(money(out.floor))}</text>`;
+  o += `<line x1="${x(1000)}" x2="${x(1000)}" y1="${T - 6}" y2="${H - B}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".7"/><text x="${x(1000) + 6}" y="${T - 12}" class="ink">start</text>`;
+  rows.forEach(([id, name, color], j) => {
+    const cy = T + rowH * (j + 0.5);
+    o += `<text x="${L - 10}" y="${cy + 4}" text-anchor="end" class="ink">${esc(name)}</text>`;
+    out.res.forEach((r, i) => { o += `<circle cx="${x(r[id]).toFixed(1)}" cy="${(cy + (((i * 0.618034) % 1) - 0.5) * rowH * 0.62).toFixed(1)}" r="${narrow ? 2.5 : 3}" fill="${color}" opacity=".42"/>`; });
+    const v = sorted(id), med = v[Math.floor(v.length / 2)];
+    o += `<line x1="${x(med)}" x2="${x(med)}" y1="${cy - rowH * 0.4}" y2="${cy + rowH * 0.4}" stroke="var(--ink)" stroke-width="2.5"/>`;
+    const over = v.filter((val) => val > tk.hi).length;
+    if (over) o += `<text x="${W - R}" y="${cy - rowH * 0.32}" text-anchor="end">${esc(over + " beyond")}</text>`;
+  });
+  svg.innerHTML = o;
+}
+function renderOutcomes() {
+  const v = view, n = out.res.length, L = lv(st.startLev), lossCap = 1000 - out.floor;
+  const count = (f) => out.res.filter(f).length;
+  const below = (id) => count((r) => r[id] < out.floor - 0.5);
+  const rows = OUT_ROWS().map(([id, name, color]) => {
+    const vals = sorted(id);
+    let note = "";
+    if (id === "sky") note = `landed on its floor in ${count((r) => r.skyLanded)}`;
+    if (id === "plain") note = `liquidated in ${count((r) => r.plainLiq)}`;
+    return { id, name: id === "one" ? "1×, no leverage" : name, color, worst: vals[0], mid: vals[Math.floor(n / 2)], best: vals[n - 1], lost: below(id), note };
+  });
+  const head = ["", "Worst", "Middle", "Best", `Lost more than ${money(lossCap)}`, "Also"];
+  $("#outTable").innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>` + rows.map((r) => {
+    const cells = [money(r.worst), money(r.mid), money(r.best), `${r.lost} of ${n}`, r.note];
+    return `<tr${r.id === "sky" ? ' class="me"' : ""}><td><i style="background:${r.color}"></i>${esc(r.name)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
+  }).join("") + "</tbody>";
+  const sky = rows[0], plain = rows[1], landed = count((r) => r.skyLanded);
+  const unit = out.blockMin === 1440 ? "days" : "six-hour stretches";
+  const skyPart = sky.lost === 0 ? "Skyfloor never ended below its floor" : `Skyfloor ended below its floor in ${sky.lost}`;
+  $("#outTitle").textContent = `In ${n} reshuffled versions of these ${v.per.label}, ${skyPart}. A plain ${L} position lost more than ${money(lossCap)} in ${plain.lost}.`;
+  $("#outLede").textContent = `We cut the real ${v.coin} history into ${out.blocks} ${unit} and drew them at random, with replacement, into ${n} new histories of the same length. Each dot is how one of them ended; the black ticks mark the middle result. The floor has a price: Skyfloor landed on it and stopped in ${landed} of ${n}. Shuffling keeps each ${unit === "days" ? "day" : "stretch"}'s moves but breaks longer trends.`;
+  $("#strip").setAttribute("aria-label", `End balances across ${n} reshuffled histories for Skyfloor, plain ${L}, ${L} token and 1×. The table below gives the worst, middle and best results.`);
+}
+
+function render() { renderTop(); drawMain(); renderSpeed(); renderTable(); renderHow(); startOutcomes(); }
+const ro = new ResizeObserver(() => { if (view) { drawMain(); if (multDom) drawMults(); drawStrip(); } });
 ro.observe($("#fig"));
 paintControls();
 update();
