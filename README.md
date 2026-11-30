@@ -7,13 +7,23 @@ Skyfloor is not live yet. This repository holds the simulator.
 ## The rule
 
 ```
-floor      = (1 - max loss) x starting balance   (with Lock in gains: x the best balance so far)
+floor      = (1 - max loss) x starting balance   (Lock in gains: x each new high, in steps of 1%)
 cushion    = balance - floor
 multiplier = starting leverage / max loss
 position   = min(multiplier x cushion, cap x balance)
 ```
 
 The position is rebalanced when it drifts more than 20% from that target, and closed once the target falls below Hyperliquid's $10 minimum order. A drop of about 1 / multiplier between two checks would reach the floor, which is why it has to react to every move.
+
+## Contracts
+
+`contracts/` holds the Solidity version of the same rule (Foundry, `forge test`):
+
+- `SkyfloorMath.sol` is the rule itself, line for line the `decide` function in `site/sim.js`.
+- `Skyfloor.sol` runs one plan per account. Anyone can call `rebalance`; it reads the account from Hyperliquid, and when the position is out of its band it sends one order. It only trades: no funds pass through it, and it has no owner or admin.
+- `IVenue.sol` is the adapter for Elysium's HyperCore access, which Kinetiq hasn't published yet.
+
+`node tools/vectors.mjs` writes test vectors from the simulator, and the Foundry tests check that the contract reproduces them: 400 random decisions and four 1,500-step price paths, to the same trades and the same final balance. See [SPEC.md](SPEC.md) for the design.
 
 ## Simulator
 

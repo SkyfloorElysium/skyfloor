@@ -34,6 +34,23 @@
     bold: { maxLoss: 0.35, startLev: 3, cap: 5 },
   };
 
+  // Lock in gains lifts the floor each time the account sets a high at least this much above the last one.
+  const LOCK_STEP = 0.01;
+
+  // The Skyfloor rule, shared with the contracts (SkyfloorMath.decide). Pure: given the account value E,
+  // the floor F, the last recorded high `top`, the current exposure `cur` (dollars in the plan's
+  // direction) and the plan, it returns the new floor, the new recorded high, the target exposure and
+  // whether to trade to it.
+  function decide(E, F, top, cur, plan, minOrder) {
+    if (plan.lock && E >= top * (1 + LOCK_STEP)) { top = E; F = Math.max(F, (1 - plan.maxLoss) * top); }
+    const cushion = E - F;
+    let target = cushion > 0 ? Math.min((cushion * plan.startLev) / plan.maxLoss, plan.cap * E) : 0;
+    if (target < minOrder) target = 0;
+    const dev = Math.abs(cur - target);
+    const trade = target === 0 ? cur !== 0 : dev > plan.band * target && dev >= minOrder;
+    return { F, top, target, trade };
+  }
+
   // Turn candles into a price path. Up candles go open -> low -> high -> close, down candles
   // open -> high -> low -> close, in geometric steps no bigger than `step`. Each candle's close
   // is flagged, and so are closes that end an hour (with that hour's funding rate) or a UTC day.
@@ -94,6 +111,7 @@
     const band = s.band == null ? o.band : s.band;
     const mask = s.react === "hour" ? HOUR : s.react === "day" ? DAY : 0;
     const m = sky ? s.startLev / s.maxLoss : 0;
+    const plan = sky ? { maxLoss: s.maxLoss, startLev: s.startLev, cap: s.cap, lock: !!s.lock, band } : null;
 
     let E = o.start, q = 0, P = p[0];
     let F = sky ? (1 - s.maxLoss) * o.start : 0, top = o.start;
@@ -132,12 +150,9 @@
           const target = s.lev * E, dev = Math.abs(Math.abs(q) * P - target);
           if (i === 0 || (dev > band * target && dev >= o.minOrder)) trade((dir * target) / P);
         } else {
-          if (s.lock && E > top) { top = E; F = Math.max(F, (1 - s.maxLoss) * top); }
-          const cushion = E - F;
-          let target = cushion > 0 ? Math.min(m * cushion, s.cap * E) : 0;
-          if (target < o.minOrder) target = 0;
-          const dev = Math.abs(Math.abs(q) * P - target);
-          if (target === 0 ? q !== 0 : i === 0 || (dev > band * target && dev >= o.minOrder)) trade((dir * target) / P);
+          const d = decide(E, F, top, dir * q * P, plan, o.minOrder);
+          F = d.F; top = d.top;
+          if (d.trade) trade((dir * d.target) / P);
         }
       }
 
@@ -225,5 +240,5 @@
     return Math.sqrt(Math.max(0, v) * (1440 / set.minutes));
   }
 
-  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, buildPath, run, simulate, lastDays, worstMove, landedAt, dailyVol };
+  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, dailyVol };
 });

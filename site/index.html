@@ -650,7 +650,7 @@ function renderHow() {
     + `<p class="note">Pale bar: the floor, ${esc(money(floor))}. Orange: the cushion above it. The position is always ${esc(String(+m.toFixed(2)))} times the cushion, up to the cap.</p>`;
   $("#howText").textContent = `You choose the most you can lose and the leverage to start at. With $1,000 and ${pc(a)} at risk, the floor is ${money(floor)} and the cushion ${money(cush)}. To start at ${lv(L0)}, Skyfloor holds a position worth ${+m.toFixed(2)} times the cushion: it shrinks as the account nears the floor and grows as it climbs away.`;
   $("#howCap").textContent = st.lock
-    ? `Lock in gains is on: each new high lifts the floor to ${pc(1 - a)} of it, so a rally followed by a crash still ends near the top rather than at ${money(floor)}. Leverage never goes above ${lv(st.cap)}.`
+    ? `Lock in gains is on: each time the account sets a high at least 1% above the last one, the floor moves up to ${pc(1 - a)} of it, so a rally followed by a crash ends near the top rather than at ${money(floor)}. Leverage never goes above ${lv(st.cap)}.`
     : `As gains grow the cushion, leverage rises, up to the ${lv(st.cap)} cap. Turn on Lock in gains to lift the floor with each new high.`;
   const weekly = 1 - Math.exp(-((m * m - m) * v.vol * v.vol * 7) / 2);
   $("#howChop").textContent = `The price of the floor: in a market that goes nowhere, Skyfloor sells after dips and buys after bounces. At ${coin}'s volatility over these ${v.per.label} (about ${pc(v.vol, 1)} a day), that costs this setup roughly ${pc(weekly)} of its cushion a week. A lower multiplier bleeds slower but starts with less leverage or a lower floor.`;
