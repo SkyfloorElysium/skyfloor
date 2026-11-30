@@ -1,0 +1,52 @@
+// Runs a Skyfloor keeper. Settings come from the environment or a .env file next to package.json
+// (never commit it):
+//   RPC_URL           Elysium RPC endpoint
+//   KEEPER_KEY        private key of the account that pays gas for rebalance calls
+//   SKYFLOOR_ADDRESS  the Skyfloor contract
+//   FROM_BLOCK        the block the contract was deployed in (default 0)
+//   CHAIN_ID          default 99901 (Elysium)
+//   INTERVAL_MS       time between rounds, default 200
+import { createPublicClient, createWalletClient, defineChain, getAddress, http } from "viem";
+import { nonceManager, privateKeyToAccount } from "viem/accounts";
+import { createKeeper } from "./keeper.js";
+
+try {
+  process.loadEnvFile(new URL("../.env", import.meta.url));
+} catch {
+  // no .env file: use the environment as it is
+}
+
+const need = (name) => {
+  const v = process.env[name];
+  if (!v) throw new Error(`Set ${name} in the environment or in keeper/.env`);
+  return v;
+};
+
+const chain = defineChain({
+  id: Number(process.env.CHAIN_ID || 99901),
+  name: "Elysium",
+  nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: { default: { http: [need("RPC_URL")] } },
+});
+const transport = http(need("RPC_URL"));
+const account = privateKeyToAccount(need("KEEPER_KEY"), { nonceManager });
+const keeper = createKeeper({
+  publicClient: createPublicClient({ chain, transport }),
+  walletClient: createWalletClient({ chain, transport, account }),
+  address: getAddress(need("SKYFLOOR_ADDRESS")),
+  fromBlock: BigInt(process.env.FROM_BLOCK || 0),
+  log: (msg, data) => console.log(new Date().toISOString(), msg, JSON.stringify(data)),
+});
+
+const interval = Number(process.env.INTERVAL_MS || 200);
+let running = true;
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { running = false; });
+console.log(`Skyfloor keeper ${account.address} watching ${process.env.SKYFLOOR_ADDRESS} on chain ${chain.id}`);
+while (running) {
+  try {
+    await keeper.tick();
+  } catch (e) {
+    console.error(new Date().toISOString(), "round failed", e.shortMessage || e.message);
+  }
+  await new Promise((r) => setTimeout(r, interval));
+}

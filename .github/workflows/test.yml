@@ -35,3 +35,11 @@ jobs:
           git diff --exit-code contracts/test/vectors
       - run: forge test
         working-directory: contracts
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Keeper against a local chain
+        working-directory: keeper
+        run: |
+          npm ci
+          npm test

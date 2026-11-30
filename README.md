@@ -23,6 +23,8 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 - `Skyfloor.sol` runs one plan per account. Anyone can call `rebalance`; it reads the account from Hyperliquid, and when the position is out of its band it sends one order. It only trades: no funds pass through it, and it has no owner or admin.
 - `IVenue.sol` is the adapter for Elysium's HyperCore access, which Kinetiq hasn't published yet.
 
+`keeper/` is a small Node service that finds open plans from the contract's events, asks `check` about each one every block and calls `rebalance` when one is due. Its test runs it against the real contract on a local chain (anvil). Settings go in `keeper/.env`, which is never committed.
+
 `node tools/vectors.mjs` writes test vectors from the simulator, and the Foundry tests check that the contract reproduces them: 400 random decisions and four 1,500-step price paths, to the same trades and the same final balance. See [SPEC.md](SPEC.md) for the design.
 
 ## Simulator

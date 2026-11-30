@@ -1,0 +1,16 @@
+{
+  "name": "skyfloor-keeper",
+  "private": true,
+  "type": "module",
+  "description": "Watches Skyfloor plans on Elysium and calls rebalance when one is due.",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "viem": "2.58.8"
+  }
+}
