@@ -1,0 +1,229 @@
+/*!
+ * Skyfloor simulator engine.
+ *
+ * Replays Hyperliquid candles as a price path and runs ways of holding a perp position over it:
+ *   sky   - Skyfloor: leverage with a floor (CPPI). Exposure = multiplier x (equity - floor),
+ *           capped at `cap` x equity. The multiplier is startLev / maxLoss, so the position opens
+ *           at startLev and can never be designed to lose more than maxLoss.
+ *   plain - an ordinary leveraged position opened once and left alone (can be liquidated).
+ *   token - a constant-leverage token that rebalances back to its leverage (no floor).
+ *
+ * Works in the browser (window.Skyfloor) and in Node (require / import).
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.Skyfloor = factory();
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const CLOSE = 1, HOUR = 2, DAY = 4;
+
+  const DEFAULTS = {
+    start: 1000,     // USDC in the account at the start
+    cost: 0.0006,    // taker fee + slippage, per dollar traded
+    fee: 0.0002,     // Skyfloor fee, per dollar traded (Skyfloor only)
+    minOrder: 10,    // Hyperliquid's smallest order, in dollars
+    mmr: 0.05,       // maintenance margin rate: 1 / (2 x the market's max leverage)
+    band: 0.2,       // rebalance once exposure is this far (relative) from its target
+    step: 0.002,     // biggest price move between two points of the replayed path
+  };
+
+  const PRESETS = {
+    careful: { maxLoss: 0.2, startLev: 1, cap: 2 },
+    balanced: { maxLoss: 0.25, startLev: 2, cap: 3 },
+    bold: { maxLoss: 0.35, startLev: 3, cap: 5 },
+  };
+
+  // Turn candles into a price path. Up candles go open -> low -> high -> close, down candles
+  // open -> high -> low -> close, in geometric steps no bigger than `step`. Each candle's close
+  // is flagged, and so are closes that end an hour (with that hour's funding rate) or a UTC day.
+  function buildPath(set, fundingRows, step) {
+    step = step || DEFAULTS.step;
+    const candles = set.candles, minutes = set.minutes;
+    const rate = new Map(fundingRows || []);
+    const lnStep = Math.log(1 + step);
+    const price = [], flags = [], fund = [];
+    const closeIdx = new Int32Array(candles.length);
+    const times = new Float64Array(candles.length);
+    const push = (x) => { price.push(x); flags.push(0); fund.push(0); };
+    const walk = (a, b) => {
+      if (!(a > 0 && b > 0) || a === b) return;
+      const span = Math.log(b / a);
+      const n = Math.max(1, Math.ceil(Math.abs(span) / lnStep - 1e-9));
+      for (let j = 1; j < n; j++) push(a * Math.exp((span * j) / n));
+      push(b);
+    };
+    let last = null;
+    for (let k = 0; k < candles.length; k++) {
+      const [t, o, h, l, c] = candles[k];
+      if (last === null) push(o);
+      else walk(last, o);
+      const before = price.length;
+      if (c >= o) { walk(o, l); walk(l, h); walk(h, c); }
+      else { walk(o, h); walk(h, l); walk(l, c); }
+      if (price.length === before) push(c);
+      const i = price.length - 1, end = t + minutes;
+      let f = CLOSE;
+      if (end % 60 === 0) { f |= HOUR; fund[i] = rate.get(end / 60) || 0; }
+      if (end % 1440 === 0) f |= DAY;
+      flags[i] = f;
+      closeIdx[k] = i;
+      times[k] = end;
+      last = c;
+    }
+    return {
+      price: Float64Array.from(price),
+      flags: Uint8Array.from(flags),
+      fund: Float64Array.from(fund),
+      closeIdx,
+      times, // candle close times, minutes since epoch
+      minutes,
+    };
+  }
+
+  // Run one strategy over a path.
+  //   s.kind: "sky" | "plain" | "token"; s.dir: 1 long, -1 short
+  //   sky:   s.maxLoss, s.startLev, s.cap, s.lock (floor rises with new highs), s.react ("move" | "hour" | "day")
+  //   plain: s.lev        token: s.lev
+  function run(path, s, opt) {
+    const o = Object.assign({}, DEFAULTS, opt);
+    const p = path.price, fl = path.flags, fr = path.fund, N = p.length, K = path.closeIdx.length;
+    const sky = s.kind === "sky";
+    const dir = s.dir < 0 ? -1 : 1;
+    const feeRate = sky ? o.fee : 0;
+    const band = s.band == null ? o.band : s.band;
+    const mask = s.react === "hour" ? HOUR : s.react === "day" ? DAY : 0;
+    const m = sky ? s.startLev / s.maxLoss : 0;
+
+    let E = o.start, q = 0, P = p[0];
+    let F = sky ? (1 - s.maxLoss) * o.start : 0, top = o.start;
+    let peak = E, low = E, lowAt = 0, maxDD = 0;
+    let trades = 0, traded = 0, costs = 0, fees = 0, funding = 0, pnl = 0;
+    let gap = Infinity, gapAt = 0, liq = -1, dead = false, out = 0, levSum = 0, k = 0;
+    const eq = new Float64Array(K), lev = new Float64Array(K), floor = sky ? new Float64Array(K) : null;
+
+    function trade(qNew) {
+      const n = Math.abs(qNew - q) * P;
+      if (n === 0) return;
+      const c = n * o.cost, f = n * feeRate;
+      E -= c + f; costs += c; fees += f; traded += n; trades++;
+      q = qNew;
+    }
+
+    for (let i = 0; i < N; i++) {
+      const x = p[i];
+      if (q !== 0) { const d = q * (x - P); E += d; pnl += d; }
+      P = x;
+
+      // Liquidated once equity falls to the maintenance margin. The book closes the position
+      // and whatever is left stays in the account.
+      if (q !== 0 && E <= o.mmr * Math.abs(q) * P) {
+        trade(0); dead = true; liq = k;
+        if (E < 0) E = 0;
+      }
+
+      // Hourly funding: longs pay a positive rate, shorts receive it.
+      if (q !== 0 && (fl[i] & HOUR)) { const f = q * P * fr[i]; E -= f; funding += f; }
+
+      if (!dead && (i === 0 || mask === 0 || (fl[i] & mask))) {
+        if (s.kind === "plain") {
+          if (i === 0) trade((dir * s.lev * E) / P);
+        } else if (s.kind === "token") {
+          const target = s.lev * E, dev = Math.abs(Math.abs(q) * P - target);
+          if (i === 0 || (dev > band * target && dev >= o.minOrder)) trade((dir * target) / P);
+        } else {
+          if (s.lock && E > top) { top = E; F = Math.max(F, (1 - s.maxLoss) * top); }
+          const cushion = E - F;
+          let target = cushion > 0 ? Math.min(m * cushion, s.cap * E) : 0;
+          if (target < o.minOrder) target = 0;
+          const dev = Math.abs(Math.abs(q) * P - target);
+          if (target === 0 ? q !== 0 : i === 0 || (dev > band * target && dev >= o.minOrder)) trade((dir * target) / P);
+        }
+      }
+
+      if (E > peak) peak = E;
+      if (E < low) { low = E; lowAt = k; }
+      const dd = peak > 0 ? 1 - E / peak : 0;
+      if (dd > maxDD) maxDD = dd;
+      if (sky && E - F < gap) { gap = E - F; gapAt = k; }
+      if (fl[i] & CLOSE) {
+        eq[k] = E;
+        lev[k] = E > 0 ? (Math.abs(q) * P) / E : 0;
+        if (floor) floor[k] = F;
+        if (q === 0) out++;
+        levSum += lev[k];
+        k++;
+      }
+    }
+
+    return {
+      kind: s.kind, react: s.react || null,
+      start: o.start, end: E, ret: E / o.start - 1,
+      low, lowAt: Math.min(lowAt, K - 1), maxDD,
+      trades, traded, costs, fees, funding, pnl,
+      liq, // candle index of a liquidation, or -1
+      gap: sky ? gap : null, gapAt: sky ? Math.min(gapAt, K - 1) : null, // worst (equity - floor)
+      floorStart: sky ? (1 - s.maxLoss) * o.start : null, floorEnd: sky ? F : null,
+      mult: m, outShare: K ? out / K : 0, avgLev: K ? levSum / K : 0,
+      eq, lev, floor,
+    };
+  }
+
+  // Everything the page shows for one market, window and setup.
+  function simulate(path, setup, opt) {
+    const dir = setup.dir < 0 ? -1 : 1;
+    const sky = { kind: "sky", dir, maxLoss: setup.maxLoss, startLev: setup.startLev, cap: Math.max(setup.cap, setup.startLev), lock: !!setup.lock, band: setup.band };
+    return {
+      sky: run(path, Object.assign({}, sky, { react: "move" }), opt),
+      hourly: run(path, Object.assign({}, sky, { react: "hour" }), opt),
+      daily: run(path, Object.assign({}, sky, { react: "day" }), opt),
+      plain: run(path, { kind: "plain", dir, lev: setup.startLev }, opt),
+      token: run(path, { kind: "token", dir, lev: setup.startLev }, opt),
+      one: run(path, { kind: "plain", dir, lev: 1 }, opt),
+    };
+  }
+
+  // The last `days` of a candle set.
+  function lastDays(set, days) {
+    const n = Math.round((days * 1440) / set.minutes);
+    return Object.assign({}, set, { candles: set.candles.slice(-n) });
+  }
+
+  // Worst move against the position between two checks: "move" checks at every point,
+  // "hour" and "day" at hour and day ends. Returns the move as a fraction and its candle.
+  function worstMove(path, react, dir) {
+    const p = path.price, fl = path.flags, mask = react === "hour" ? HOUR : react === "day" ? DAY : 0;
+    let ref = p[0], worst = 0, at = 0, k = 0;
+    for (let i = 1; i < p.length; i++) {
+      const adverse = dir < 0 ? p[i] / ref - 1 : 1 - p[i] / ref;
+      if (adverse > worst) { worst = adverse; at = k; }
+      if (fl[i] & CLOSE) k++;
+      if (mask === 0 || (fl[i] & mask)) ref = p[i];
+    }
+    return { worst, at: Math.min(at, path.closeIdx.length - 1) };
+  }
+
+  // The candle after which a Skyfloor run stayed out of the market to the end, or -1.
+  function landedAt(r) {
+    const lev = r.lev;
+    if (!lev || !lev.length || lev[lev.length - 1] > 0) return -1;
+    let k = lev.length - 1;
+    while (k > 0 && lev[k - 1] === 0) k--;
+    return k;
+  }
+
+  // Daily volatility of log returns, from candle closes.
+  function dailyVol(set) {
+    const c = set.candles;
+    if (c.length < 3) return 0;
+    let s = 0, s2 = 0, n = 0;
+    for (let i = 1; i < c.length; i++) {
+      const r = Math.log(c[i][4] / c[i - 1][4]);
+      s += r; s2 += r * r; n++;
+    }
+    const v = s2 / n - (s / n) * (s / n);
+    return Math.sqrt(Math.max(0, v) * (1440 / set.minutes));
+  }
+
+  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, buildPath, run, simulate, lastDays, worstMove, landedAt, dailyVol };
+});

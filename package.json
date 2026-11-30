@@ -1,0 +1,9 @@
+{
+  "name": "skyfloor",
+  "private": true,
+  "description": "Leverage with a floor for Hyperliquid positions, run from Elysium.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "data": "node tools/fetch-hl.mjs site/data"
+  }
+}
