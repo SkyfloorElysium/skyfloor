@@ -39,4 +39,6 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 
 To run it locally: `npm run data`, then serve `site/` with any static server, for example `python3 -m http.server -d site`.
 
+The Site workflow publishes `site/` on GitHub Pages with prices fetched fresh at build time, on every change and once a day. It needs Pages turned on once in the repository settings (Pages, Source: GitHub Actions).
+
 None of this is financial advice.
