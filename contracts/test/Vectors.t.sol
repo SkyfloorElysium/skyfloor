@@ -58,7 +58,7 @@ contract VectorsTest is Test {
     function replay(string memory j, string memory id) internal {
         string memory k = string.concat(".", id);
         MockVenue venue = new MockVenue();
-        Skyfloor sky = new Skyfloor(venue, j.readUint(".minOrder"), 0.01e18, 5, 3);
+        Skyfloor sky = new Skyfloor(venue, j.readUint(".minOrder"), 0.01e18, 0.05e18, 5, 3);
         address user = makeAddr(id);
         venue.fund(user, ASSET, 1000e18);
         venue.setAgent(user, address(sky), true);

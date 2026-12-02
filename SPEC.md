@@ -25,7 +25,7 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 1. A keeper calls `check(account)` off-chain every Elysium block (about 100 ms). It answers whether `rebalance` would act: trade, or lift the floor.
 2. When it would, the keeper calls `rebalance(account)`. Anyone may call it; it can only do what the rule says.
 3. The contract reads the account value, the position and the mark price through the venue. It refuses readings older than `maxAge`, and any reading that is not newer than the last order's result: market data reaches Elysium 150 to 350 ms after HyperCore, so a reading taken right after a fill can still show the position from before it, and acting on it would trade twice.
-4. It applies the rule, stores the floor and the recorded high, and sends one immediate-or-cancel limit order within `slippage` of the mark. Orders that shrink the position are reduce-only.
+4. It applies the rule, stores the floor and the recorded high, and sends one immediate-or-cancel limit order. Orders that shrink the position are reduce-only and may fill further from the mark than orders that grow it.
 5. The venue reports the result through `onOrderResult`. Until then, or until `orderTimeout` passes, no second order goes out for that account. Results are idempotent: a repeated or unknown one is ignored, as Kinetiq recommends for the lane's callbacks.
 
 `open` sends the first order. `close(flatten)` stops the plan and, with `flatten`, sends a reduce-only order for the whole position. The owner can also close or withdraw on Hyperliquid directly at any time, and revoke the agent there.
@@ -35,7 +35,7 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 - Readings older than `maxAge` revert; a missing price reverts.
 - A reading must come from Hyperliquid state newer than the last order's result (or, if no result arrives, newer than the order plus `orderTimeout`).
 - One order in flight per account, with a timeout so a lost result cannot freeze the plan.
-- Every order carries a limit price within `slippage` of the mark.
+- Every order carries a limit price: within `slippage` (1%) of the mark for orders that add risk, and within `protectSlippage` (5%) for orders that cut it. The data is a few hundred milliseconds old by the time an order lands, and in a crash a tight limit on a trim would leave the position unprotected, while an add that misses is harmless.
 - Plans must stay inside these bounds: max loss 1% to 90%, start leverage at least 0.1×, cap from the start leverage up to 15×, multiplier at most 50, band 1% to 50%.
 - A plan can only open on an account that holds no position in that market.
 - If someone trades the account by hand, the next rebalance trades back toward the rule's target, turning a wrong-way position around if needed.

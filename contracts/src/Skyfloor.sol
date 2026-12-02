@@ -29,7 +29,8 @@ contract Skyfloor is IVenueCallback {
 
     IVenue public immutable venue;
     uint256 public immutable minOrder; // smallest order worth sending, USD
-    uint256 public immutable slippage; // how far from the mark price an order may fill, e.g. 0.01e18
+    uint256 public immutable slippage; // how far from the mark an order that adds risk may fill, e.g. 0.01e18
+    uint256 public immutable protectSlippage; // the same for orders that cut risk, wider so they fill in a crash, e.g. 0.05e18
     uint256 public immutable maxAge; // seconds a Hyperliquid reading may lag behind this chain
     uint256 public immutable orderTimeout; // seconds an unanswered order blocks the next one
 
@@ -64,11 +65,19 @@ contract Skyfloor is IVenueCallback {
     error ReadingBeforeLastOrder();
     error NotVenue();
 
-    constructor(IVenue venue_, uint256 minOrder_, uint256 slippage_, uint256 maxAge_, uint256 orderTimeout_) {
-        require(address(venue_) != address(0) && slippage_ < WAD && orderTimeout_ > 0);
+    constructor(
+        IVenue venue_,
+        uint256 minOrder_,
+        uint256 slippage_,
+        uint256 protectSlippage_,
+        uint256 maxAge_,
+        uint256 orderTimeout_
+    ) {
+        require(address(venue_) != address(0) && slippage_ <= protectSlippage_ && protectSlippage_ < WAD && orderTimeout_ > 0);
         venue = venue_;
         minOrder = minOrder_;
         slippage = slippage_;
+        protectSlippage = protectSlippage_;
         maxAge = maxAge_;
         orderTimeout = orderTimeout_;
     }
@@ -127,7 +136,7 @@ contract Skyfloor is IVenueCallback {
         IVenue.AccountView memory a = venue.accountView(msg.sender, p.asset);
         if (a.size == 0 || a.markPx == 0) return;
         bool isBuy = a.size < 0;
-        _place(msg.sender, p, isBuy, _abs(a.size), _limit(a.markPx, isBuy), true, ++lastCloid);
+        _place(msg.sender, p, isBuy, _abs(a.size), _limit(a.markPx, isBuy, true), true, ++lastCloid);
     }
 
     /// @notice What a keeper needs to know: whether `rebalance(account)` would act now, by trading
@@ -180,7 +189,7 @@ contract Skyfloor is IVenueCallback {
         bool reduceOnly = target == 0 || (exposure > 0 && target < uint256(exposure));
         uint128 cloid = ++lastCloid;
         emit Rebalanced(account, cloid, a.equity, floor, exposure, target, isBuy, size);
-        _place(account, p, isBuy, size, _limit(a.markPx, isBuy), reduceOnly, cloid);
+        _place(account, p, isBuy, size, _limit(a.markPx, isBuy, reduceOnly), reduceOnly, cloid);
         return true;
     }
 
@@ -214,8 +223,12 @@ contract Skyfloor is IVenueCallback {
         return a.size * int256(a.markPx) / int256(WAD) * dir;
     }
 
-    function _limit(uint256 markPx, bool isBuy) internal view returns (uint256) {
-        return isBuy ? markPx * (WAD + slippage) / WAD : markPx * (WAD - slippage) / WAD;
+    /// Orders that cut risk may fill further from the mark than orders that add it: the data is a few
+    /// hundred milliseconds old by the time an order lands, and in a crash a tight limit would leave
+    /// the position unprotected.
+    function _limit(uint256 markPx, bool isBuy, bool cutsRisk) internal view returns (uint256) {
+        uint256 slip = cutsRisk ? protectSlippage : slippage;
+        return isBuy ? markPx * (WAD + slip) / WAD : markPx * (WAD - slip) / WAD;
     }
 
     function _validate(SkyfloorMath.Plan calldata plan) internal pure {

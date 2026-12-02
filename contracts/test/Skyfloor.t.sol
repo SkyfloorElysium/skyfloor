@@ -16,7 +16,7 @@ contract SkyfloorTest is Test {
     function setUp() public {
         vm.warp(1_760_000_000);
         venue = new MockVenue();
-        sky = new Skyfloor(venue, 10e18, 0.01e18, 5, 3);
+        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3);
         venue.fund(ALICE, HYPE, 1000e18);
         venue.setAgent(ALICE, address(sky), true);
         venue.setMark(HYPE, 40e18);
@@ -180,6 +180,24 @@ contract SkyfloorTest is Test {
         sky.onOrderResult(77, true, 1e18); // an order Skyfloor never sent
         vm.stopPrank();
         assertEq(sky.positionOf(ALICE).pending, 0);
+    }
+
+    function test_OrdersThatCutRiskMayFillFurtherFromTheMark() public {
+        venue.setAsync(true);
+        openAlice(1, false);
+        venue.settle(0);
+        move(38e18);
+        sky.rebalance(ALICE); // trims: a reduce-only sell priced from $38
+        venue.setMark(HYPE, 36.86e18); // 3% lower by the time it lands
+        venue.settle(1);
+        assertApproxEqRel(uint256(size()), uint256(1200e18) * 1e18 / 38e18, 1e9, "the trim filled");
+
+        move(41e18); // the price runs back up: now an add is due
+        assertTrue(sky.rebalance(ALICE));
+        venue.setMark(HYPE, 42.23e18); // 3% higher by the time it lands
+        int256 before = size();
+        venue.settle(2);
+        assertEq(size(), before, "an add does not chase the price past 1%");
     }
 
     function test_StaleReadingsAreRefused() public {
