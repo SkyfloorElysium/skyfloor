@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity ^0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {Deploy} from "../script/Deploy.s.sol";
+import {Skyfloor} from "../src/Skyfloor.sol";
+import {ElysiumVenue} from "../src/elysium/ElysiumVenue.sol";
+
+contract DeployTest is Test {
+    function test_DeploysAVenueFixedToTheSkyfloorAfterIt() public {
+        vm.setEnv("ELYSIUM_LANE", vm.toString(address(0x1A1E)));
+        vm.setEnv("ELYSIUM_DATA", vm.toString(address(0xDA7A)));
+        Skyfloor sky = new Deploy().run();
+        ElysiumVenue venue = ElysiumVenue(address(sky.venue()));
+        assertEq(venue.trader(), address(sky));
+        assertEq(address(venue.lane()), address(0x1A1E));
+        assertEq(address(venue.data()), address(0xDA7A));
+        assertEq(venue.core(), address(0x800));
+        assertEq(sky.minOrder(), 11e18);
+        assertEq(sky.orderTimeout(), 3);
+    }
+}

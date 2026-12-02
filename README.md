@@ -2,7 +2,7 @@
 
 Leverage with a floor for your Hyperliquid position. You choose the most you can lose; Skyfloor keeps the position at a multiple of the cushion above that floor, trimming it as the account falls and growing it as it climbs. It is built for Elysium, where a contract can trade on your own Hyperliquid account in about 100 ms through an agent that can't withdraw.
 
-Skyfloor is not live yet. This repository holds the simulator.
+Skyfloor is not live yet. This repository holds the simulator, the contracts, a keeper and the app.
 
 ## The rule
 
@@ -21,7 +21,9 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 
 - `SkyfloorMath.sol` is the rule itself, line for line the `decide` function in `site/sim.js`.
 - `Skyfloor.sol` runs one plan per account. Anyone can call `rebalance`; it reads the account from Hyperliquid, and when the position is out of its band it sends one order. It only trades: no funds pass through it, and it has no owner or admin.
-- `IVenue.sol` is the adapter for Elysium's HyperCore access, which Kinetiq hasn't published yet.
+- `IVenue.sol` is everything Skyfloor needs from Hyperliquid: read the account, place an order, hear back.
+- `elysium/ElysiumVenue.sol` implements it through Elysium: HyperCore's read precompiles for the account, and Elysium's trading lane for orders, encoded as CoreWriter limit orders in Hyperliquid's lots and ticks. Kinetiq hasn't published the lane's calls yet, so the adapter's guesses about them live in one file, `elysium/IElysiumLane.sol`.
+- `script/Deploy.s.sol` deploys the adapter and Skyfloor together.
 
 `keeper/` is a small Node service that finds open plans from the contract's events, asks `check` about each one every block and calls `rebalance` when one is due. Its test runs it against the real contract on a local chain (anvil). Settings go in `keeper/.env`, which is never committed.
 

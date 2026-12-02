@@ -2,7 +2,7 @@
 
 Skyfloor gives a Hyperliquid position leverage with a floor. The account owner picks a market, a direction, the most they may lose and the leverage to start at. A contract on Elysium keeps the position at a fixed multiple of the cushion above the floor, trimming it as the account falls and growing it as it climbs. The contract only places orders on the owner's own Hyperliquid account through an agent that cannot withdraw. No funds pass through it, and it has no owner, admin or upgrade path.
 
-This document describes version 0 in `contracts/`. Everything that touches Hyperliquid goes through `IVenue`, because Kinetiq has not yet published the interfaces for Elysium's HyperCore upgrade.
+This document describes version 0 in `contracts/`. Everything that touches Hyperliquid goes through `IVenue`. `ElysiumVenue` implements it on Hyperliquid's published formats; Kinetiq has not yet published the interfaces for Elysium's HyperCore upgrade, so what it assumes about them sits in one file, `contracts/src/elysium/IElysiumLane.sol`.
 
 ## The rule
 
@@ -40,9 +40,22 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 - A plan can only open on an account that holds no position in that market.
 - If someone trades the account by hand, the next rebalance trades back toward the rule's target, turning a wrong-way position around if needed.
 
+## The Elysium adapter
+
+`contracts/src/elysium/ElysiumVenue.sol` connects Skyfloor to the owner's Hyperliquid account. It serves one Skyfloor contract, fixed when both are deployed (the deploy script gives the adapter the address Skyfloor is about to get), and has no owner.
+
+- **Reads.** The account value, the position and the mark price come from HyperCore's read precompiles, with the addresses and layouts HyperEVM uses (base `0x...0800`; position at `+0x13`, mark price at `+0x06`, asset info at `+0x0a`, account summary at `+0x0f`), checked against hyperliquid-dev's `hyper-evm-lib`. HyperCore units become 18 decimals: account value is USD x 1e6, sizes are size x 10^szDecimals, mark prices are price x 10^(6 - szDecimals). A bad argument makes a precompile burn all the gas it gets, so each read is capped at 100,000 gas. The reading's time is the HyperCore block stamp on Elysium's data, in whole seconds, rounded down, so a reading from the same second as a fill counts as older than it.
+- **Orders.** Each order goes to the lane as a CoreWriter limit order (version 1, action 1): immediate-or-cancel, with the size rounded down to the asset's lot and the limit rounded to a valid tick (5 significant figures, at most 6 - szDecimals decimals) on the side that never reaches past it, both in units of 1e8. The client order id HyperCore sees is derived from the adapter's address and Skyfloor's id, so it can't clash with another app's ids on the same account.
+- **Results.** The lane answers by intent nonce. The adapter passes each result to Skyfloor once and ignores repeated or unknown ones. Anyone can top up the HYPE escrow that pays for results with `fundResults()`; nothing can take it out. Without results, Skyfloor falls back on `orderTimeout`.
+- **Refusals.** Main-dex perps only. An account that holds the market on isolated margin is refused: the floor counts the whole account behind the position, which only holds under cross margin.
+
+What `IElysiumLane.sol` assumes, to be replaced by Kinetiq's real calls: `isBound(app, user)`, `sendIntent(user, action)` returning a nonce, `depositEscrow(app)`, a result callback `onIntentResult(nonce, ok, filledSz)` with the filled size in HyperCore units, and `coreBlock()` returning the height and time of the HyperCore block that reads see. `test/mocks/MockHyperCore.sol` plays HyperCore behind those calls and rejects any order whose size isn't a whole number of lots or whose price isn't a valid tick, so a unit or rounding mistake fails the tests.
+
+Before a plan starts, the owner's account needs four things: the registrar approved as its agent on Hyperliquid, the account bound to the adapter on Elysium, cross margin in the market, and a leverage setting there at least as high as the plan's cap, since Hyperliquid caps a position at that setting times the account value. The deploy script's default `minOrder` is $11 rather than Hyperliquid's $10, so an order rounded down to the lot still clears the exchange's minimum.
+
 ## Invariant tests
 
-`contracts/test/Invariants.t.sol` drives a plan through random sequences: the market moving 0.2% a step, order results arriving late, twice or never, and keepers calling at any moment. After every step it checks that the floor never falls, the account stays above the floor (give or take trading costs), leverage stays near the cap, and no order waits for a result that already came.
+`contracts/test/Invariants.t.sol` drives a plan through random sequences: the market moving 0.2% a step, sell-offs of up to 40 steps, order results arriving late, twice or never, the owner restarting the plan, and keepers calling at any moment. After every step it checks that the floor never falls, the account stays above the floor (give or take trading costs), leverage stays near the cap, and no order waits for a result that already came. `ElysiumInvariants.t.sol` runs the same sequences through `ElysiumVenue`, its lots and ticks, and the lane. The direction of each move comes from a hash: the fuzzer favours round numbers, and taking it from the seed's parity had left the market only rising, so the plan never traded.
 
 ## What can still go wrong
 
@@ -50,6 +63,7 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 - **Keepers.** If nobody calls `rebalance`, nothing protects the position. Skyfloor will run keepers, and anyone else can.
 - **Price pushing.** A keeper cannot pick sizes, but a trader could push the mark to set off a rebalance and trade against it. The slippage bound limits the damage; v0 should only list deep markets.
 - **Shared accounts.** Other positions in the same account change its value and therefore the floor's meaning. Plans belong on a dedicated sub-account.
+- **Account settings.** With a leverage setting below the plan's cap, Hyperliquid rejects the orders that would take the position past it. Skyfloor then tries again on every fresh reading, each try costing gas and a result from the escrow, while the position sits below its target. The app is to check the setting before a plan opens (step 3 under Next), and keepers should back off an account whose orders keep failing.
 - **Chop.** In a market that goes nowhere the rule sells after dips and buys after bounces. That slowly spends the cushion and, if it lasts, walks the account down to the floor, where the plan stops. This is the price of the floor; the simulator puts a number on it.
 
 ## Fees
@@ -64,17 +78,17 @@ From the [trading](https://elysium.kinetiq.xyz/docs/trading-on-hypercore-from-el
 - Contracts emit order intents; the keeper signs each as the agent, about 100 ms from intent to resting order. Results come back to the contract only if it opts in and prefunds a small HYPE escrow for callback gas, and callbacks should deduplicate by intent nonce.
 - Market data covers order books, oracle, mark and spot prices, balances and positions, at HyperCore block granularity (about 70 ms) and 150 to 350 ms fresh. Every response carries the HyperCore block height and timestamp it came from, and stale reads fail visibly. The sequencer attests to the data; HyperCore doesn't prove it.
 
-Still missing, and needed by the adapter behind `IVenue`:
+Still missing, and assumed in `IElysiumLane.sol` until it is out:
 
-- the predeploy and precompile addresses, function signatures and units
-- the order types: immediate-or-cancel, reduce-only and client order ids
+- the predeploy and precompile addresses, function signatures and units, including whether Elysium's market-data precompile keeps HyperEVM's addresses and layouts
+- whether lane intents take CoreWriter's action encoding, with immediate-or-cancel, reduce-only and client order ids
 - the callback's format, and whether it carries the HyperCore block of the fill (that would let `validAfter` use block heights instead of seconds)
+- how a contract reads the block stamp on market data
 - whether builder codes ride along with lane orders
 
 ## Next
 
 1. Publish the simulator with real Hyperliquid data.
-2. Write the adapter once the interfaces are out, and deploy to Elysium testnet.
-3. Keeper bot.
-4. App: open a plan, and watch the floor, cushion and leverage live.
-5. Mainnet with conservative limits.
+2. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
+3. App: walk the owner through the account setup above, checking each step on chain.
+4. Mainnet with conservative limits.

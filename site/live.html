@@ -220,6 +220,9 @@ function abis() {
     `event Reset(address indexed account, ${plan} plan, uint256 equity, uint256 floor)`,
     "error AlreadyOpen()", "error NotOpen()", "error BadPlan()", "error NotAgent()", "error StaleReading()", "error NoPrice()",
     "error PositionNotEmpty()", "error TooSmall()", "error OrderPending()", "error ReadingBeforeLastOrder()", "error NotVenue()",
+    // raised by the Elysium venue underneath
+    "error NotBound()", "error IsolatedMargin()", "error UnsupportedAsset()", "error OrderTooSmall()", "error OrderTooLarge()",
+    "error ReadFailed(address precompile)",
   ]);
   venueAbi = V.parseAbi([
     "function accountView(address account, uint32 asset) view returns ((int256 equity, int256 size, uint256 markPx, uint256 time))",
@@ -239,6 +242,12 @@ const REASONS = {
   NotOpen: "There is no open plan on this account.",
   OrderPending: "An order is still on its way. Try again in a few seconds.",
   ReadingBeforeLastOrder: "Hyperliquid's data hasn't caught up with the last order yet. Try again in a second.",
+  NotBound: "Link your Hyperliquid account to Skyfloor on Elysium first (step 1).",
+  IsolatedMargin: "Switch this market to cross margin on Hyperliquid. Skyfloor counts your whole account behind the position.",
+  UnsupportedAsset: "Skyfloor can't trade this market.",
+  OrderTooSmall: "That order is smaller than Hyperliquid's smallest size for this market.",
+  OrderTooLarge: "That order is larger than Hyperliquid accepts.",
+  ReadFailed: "Couldn't read this market from Hyperliquid. Try again in a moment.",
 };
 function reason(e) {
   if (e?.code === 4001 || /rejected|denied/i.test(e?.message || "")) return "You cancelled it in your wallet.";
