@@ -11,6 +11,9 @@
     "node": ">=22"
   },
   "dependencies": {
-    "viem": "2.58.8"
+    "viem": "2.57.19"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }
