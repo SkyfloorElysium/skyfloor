@@ -4,6 +4,14 @@
   "description": "Leverage with a floor for Hyperliquid positions, run from Elysium.",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "data": "node tools/fetch-hl.mjs site/data"
+    "data": "node tools/fetch-hl.mjs site/data",
+    "vendor": "node tools/vendor-viem.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "viem": "2.57.19"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }
