@@ -54,6 +54,17 @@ h1{font-size:clamp(26px,3vw,38px);font-weight:700}
 .figs small{display:block;font-size:14px;font-weight:500;white-space:normal}
 @media(min-width:900px){.head{grid-template-columns:minmax(0,1fr) minmax(0,380px)}.brand{grid-column:1/-1}.head h1{grid-column:1}.lede{grid-column:1}.figs{grid-column:2;grid-row:2/4}}
 .tool{padding-top:24px}
+.share{display:grid;gap:10px;justify-items:start}
+@media(min-width:900px){.share{grid-column:1}}
+.share button,.share a{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid rgb(255 255 255 / .6);background:transparent;color:#fff;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.share button:hover,.share a:hover{background:rgb(255 255 255 / .14)}
+.share button:disabled{opacity:.6;cursor:default}
+#sharePanel{background:rgb(0 0 0 / .14);border-radius:12px;padding:14px 16px;max-width:64ch;display:grid;gap:10px}
+#sharePanel[hidden]{display:none}
+.shareRow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.zoombar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 6px}
+.zoombar button{min-height:40px;padding:0 14px}
+.zoombar button[aria-pressed=true]{background:var(--sky);border-color:var(--sky);color:#fff}
 .bar{display:flex;flex-wrap:wrap;gap:12px 24px;margin-bottom:20px}
 fieldset{border:0;padding:0;margin:0}
 legend,.lab{font-size:14px;color:var(--muted);padding:0;margin-bottom:6px}
@@ -158,6 +169,13 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
     <h1 id="finding">Loading Hyperliquid prices</h1>
     <p class="lede" id="setupLine">Skyfloor gives a Hyperliquid position leverage with a floor: you choose the most you can lose, and it trims or grows the position so the account stays above that line. Replay the real market below.</p>
     <dl class="figs" id="figs"></dl>
+    <div class="share">
+      <button type="button" id="shareBtn" aria-expanded="false" aria-controls="sharePanel">Share this result</button>
+      <div id="sharePanel" hidden>
+        <p id="shareText"></p>
+        <div class="shareRow"><button type="button" id="copyBtn">Copy text and link</button><a id="xLink" href="#" target="_blank" rel="noopener">Post on X</a><span id="copied" role="status"></span></div>
+      </div>
+    </div>
   </div>
 </header>
 
@@ -188,6 +206,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
       </form>
       <figure class="pic">
         <ul class="legend" id="legend"></ul>
+        <div class="zoombar"><button type="button" id="zoomDrop" aria-pressed="false">Zoom to the worst day</button><button type="button" id="zoomAll" hidden>Show the whole period</button><span class="note" id="zoomNote">Or drag across the chart to zoom in.</span></div>
         <div class="fig" id="fig"><svg id="chart" role="img" tabindex="0" aria-label="Account value over time"></svg><div class="tip" id="tip" hidden></div></div>
         <p class="status" id="status" role="status">Loading prices from the data files.</p>
       </figure>
@@ -306,6 +325,41 @@ try {
 } catch (e) { /* storage unavailable */ }
 const save = () => { try { localStorage.setItem("skyfloor-sim", JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
+// The setup lives in the address, so a result can be linked: #hype-30d-long-25-20-30, plus -lock
+const SITE = "https://skyfloorelysium.github.io/skyfloor/";
+const slug = () => `${st.coin.toLowerCase()}-${st.period}-${st.dir > 0 ? "long" : "short"}-${Math.round(st.maxLoss * 100)}-${Math.round(st.startLev * 10)}-${Math.round(st.cap * 10)}${st.lock ? "-lock" : ""}`;
+function readHash() {
+  const m = /^#([a-z]+)-(7d|30d|90d|180d)-(long|short)-(\d{1,2})-(\d{1,2})-(\d{1,3})(-lock)?$/.exec(location.hash);
+  if (!m) return false;
+  const coin = m[1].toUpperCase(), maxLoss = +m[4] / 100, startLev = +m[5] / 10, cap = +m[6] / 10;
+  if (!COINS.includes(coin) || maxLoss < 0.05 || maxLoss > 0.6 || startLev < 0.5 || startLev > 5 || cap < startLev || cap > 10) return false;
+  Object.assign(st, { coin, period: m[2], dir: m[3] === "long" ? 1 : -1, maxLoss, startLev, cap, lock: !!m[7] });
+  return true;
+}
+function syncHash() { try { if (location.hash !== "#" + slug()) history.replaceState(null, "", "#" + slug()); } catch (e) { /* ignore */ } }
+readHash();
+window.addEventListener("hashchange", () => { if (readHash()) { save(); paintControls(); update(); } });
+
+// Sharing: the headline, plus a link that opens this exact setup
+const shareUrl = () => SITE + "#" + slug();
+function fillShare() {
+  const text = `${$("#finding").textContent} Try your own floor:`;
+  $("#shareText").textContent = `${text} ${shareUrl()}`;
+  $("#xLink").href = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl())}`;
+  $("#copied").textContent = "";
+}
+$("#shareBtn").addEventListener("click", () => {
+  const opening = $("#sharePanel").hidden;
+  $("#sharePanel").hidden = !opening;
+  $("#shareBtn").setAttribute("aria-expanded", String(opening));
+  if (opening) fillShare();
+});
+$("#copyBtn").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#shareText").textContent); $("#copied").textContent = "Copied. Paste it into a post."; }
+  catch (e) { $("#copied").textContent = "Copying isn't allowed here: select the text above instead."; }
+});
+if (PREVIEW) { $("#shareBtn").disabled = true; $("#shareBtn").textContent = "Sharing opens with real prices"; }
+
 const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amt = (x) => (Math.abs(x) >= 100 ? nf0 : nf2).format(Math.abs(x));
@@ -422,7 +476,9 @@ async function update() {
     const opt = { mmr: 1 / (2 * maxLev), cost: st.cost, fee: st.fee };
     const setup = { dir: st.dir, maxLoss: st.maxLoss, startLev: st.startLev, cap: st.cap, lock: st.lock, band: st.band };
     const res = S.simulate(entry.path, setup, opt);
-    view = Object.assign({}, entry, { res, per, coin: st.coin, dir: st.dir, maxLev, opt, m: st.startLev / st.maxLoss,
+    const viewKey = `${st.coin}-${st.period}-${st.dir}`;
+    if (!view || view.key !== viewKey) zoom = null;
+    view = Object.assign({}, entry, { key: viewKey, res, per, coin: st.coin, dir: st.dir, maxLev, opt, m: st.startLev / st.maxLoss,
       wHour: S.worstMove(entry.path, "hour", st.dir), wDay: S.worstMove(entry.path, "day", st.dir) });
     status("");
     render();
@@ -450,6 +506,14 @@ function ticks(lo, hi, n) {
 }
 function timeTicks(t0, t1, maxN) {
   const D = 1440, span = t1 - t0, out = [];
+  const hour = [60, 120, 180, 360, 720].find((s) => span / s <= maxN);
+  if (hour && span < 2 * D) {
+    for (let t = Math.ceil(t0 / hour) * hour; t <= t1; t += hour) {
+      const d = new Date(t * 60000);
+      out.push({ t, label: d.getUTCHours() === 0 ? dateOf(t) : d.toISOString().slice(11, 16) });
+    }
+    return out;
+  }
   const step = [D, 2 * D, 7 * D, 14 * D].find((s) => span / s <= maxN);
   if (step) {
     const off = step === 7 * D || step === 14 * D ? 4 * D : 0; // weeks start on Monday
@@ -466,12 +530,13 @@ function timeTicks(t0, t1, maxN) {
   }
   return out;
 }
-function line(n, fx, fy, maxPts) {
-  const step = Math.max(1, Math.floor(n / maxPts));
+// A path through points from..n-1, keeping each bucket's low and high when there are more points than pixels.
+function line(n, fx, fy, maxPts, from = 0) {
+  const step = Math.max(1, Math.floor((n - from) / maxPts));
   let d = "";
   const add = (i) => { d += (d ? "L" : "M") + fx(i).toFixed(1) + " " + fy(i).toFixed(1); };
-  if (step === 1) { for (let i = 0; i < n; i++) add(i); return d; }
-  for (let s = 0; s < n; s += step) {
+  if (step === 1) { for (let i = from; i < n; i++) add(i); return d; }
+  for (let s = from; s < n; s += step) {
     const e = Math.min(n, s + step);
     let lo = s, hi = s;
     for (let i = s; i < e; i++) { if (fy(i) < fy(lo)) lo = i; if (fy(i) > fy(hi)) hi = i; }
@@ -498,73 +563,110 @@ const swatch = (s) => (s.dash ? `background:repeating-linear-gradient(90deg,${s.
 
 // Main chart: price, account value and Skyfloor leverage on one time axis
 let geo = null, hover = -1;
+let zoom = null; // { a, b }: the points shown, or the whole period when null
+// The sharpest move against the position: the worst stretch of a set length (6 hours to 3 days,
+// by period), peak to trough for a long, trough to peak for a short.
+const STRETCH = { 7: [360, "6 hours"], 30: [1440, "day"], 90: [2880, "2 days"], 180: [4320, "3 days"] };
+function biggestMove(v) {
+  const cs = v.set.candles, long = v.dir > 0, [mins, label] = STRETCH[v.per.days], w = Math.max(1, Math.round(mins / v.path.minutes));
+  let best = 0, from = 0, to = 0;
+  for (let j = 0; j < cs.length; j++) {
+    let ext = long ? -Infinity : Infinity, extK = j;
+    for (let i = Math.max(0, j - w + 1); i <= j; i++) if (long ? cs[i][2] > ext : cs[i][3] < ext) { ext = long ? cs[i][2] : cs[i][3]; extK = i; }
+    const m = long ? 1 - cs[j][3] / ext : cs[j][2] / ext - 1;
+    if (m > best) { best = m; from = extK; to = j; }
+  }
+  const n = v.path.times.length + 1;
+  return { move: best, from, to, label, a: Math.max(0, from + 1 - w), b: Math.min(n - 1, to + 1 + w) };
+}
+function setZoom(z) {
+  zoom = z;
+  hideHover();
+  drawMain();
+  renderZoomBar();
+}
+function renderZoomBar() {
+  if (!view) return;
+  const m = view.move, long = view.dir > 0, on = !!zoom && zoom.a === m.a && zoom.b === m.b;
+  const when = dateOf(view.set.candles[m.to][0] + view.path.minutes, view.per.days <= 7);
+  $("#zoomDrop").textContent = `Zoom to the worst ${m.label}: ${long ? "−" : "+"}${(m.move * 100).toFixed(1)}%, ${when}`;
+  $("#zoomDrop").setAttribute("aria-pressed", String(on));
+  $("#zoomAll").hidden = !zoom;
+  $("#zoomNote").textContent = zoom ? "Drag again to zoom further, or double-click the chart to see the whole period." : "Or drag across the chart to zoom in.";
+}
+$("#zoomDrop").addEventListener("click", () => { if (view) setZoom(zoom && zoom.a === view.move.a && zoom.b === view.move.b ? null : { a: view.move.a, b: view.move.b }); });
+$("#zoomAll").addEventListener("click", () => setZoom(null));
 function drawMain() {
   const svg = $("#chart"), W = svg.clientWidth, H = svg.clientHeight;
   if (!view || !W || !H) return;
   const v = view, r = v.res, n = v.path.times.length + 1, narrow = W < 520;
+  const a = zoom ? zoom.a : 0, b = zoom ? zoom.b : n - 1, nb = b + 1;
   const L = narrow ? 44 : 58, R = narrow ? 8 : 126, T = 22, B = 24, G = 30;
   const inner = H - T - B - 2 * G, hp = Math.round(inner * 0.2), hl = Math.round(inner * 0.17), he = inner - hp - hl;
   const yp = T, ye = T + hp + G, yl = ye + he + G;
-  const t0 = tAt(v, 0), t1 = tAt(v, n - 1), x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const t0 = tAt(v, a), t1 = tAt(v, b), x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
   const xi = (i) => x(tAt(v, i)), maxPts = (W - L - R) * 1.5;
   const series = SERIES();
-  // account value scale
-  let lo = r.sky.floorStart, hi = r.sky.start;
-  for (const s of series) { const rr = r[s.id]; lo = Math.min(lo, rr.low); for (let k = 0; k < rr.eq.length; k++) if (rr.eq[k] > hi) hi = rr.eq[k]; }
+  const flAt = (i) => (i === 0 ? r.sky.floorStart : r.sky.floor[i - 1]);
+  // account value scale, over the points shown
+  let lo = Infinity, hi = -Infinity;
+  for (let i = a; i <= b; i++) {
+    const f = flAt(i); if (f < lo) lo = f;
+    for (const s of series) { const e = eqAt(r[s.id], i); if (e < lo) lo = e; if (e > hi) hi = e; }
+  }
   const te = ticks(Math.max(0, lo - (hi - lo) * 0.04), hi + (hi - lo) * 0.04, 4);
   const Ye = (val) => ye + he - ((val - te.lo) / (te.hi - te.lo)) * he;
   // price scale
-  const cs = v.set.candles;
+  const cs = v.set.candles, pAt = (i) => (i === 0 ? cs[0][1] : cs[i - 1][4]);
   let plo = Infinity, phi = -Infinity;
-  for (const c of cs) { if (c[3] < plo) plo = c[3]; if (c[2] > phi) phi = c[2]; }
+  for (let i = Math.max(1, a); i <= b; i++) { const c = cs[i - 1]; if (c[3] < plo) plo = c[3]; if (c[2] > phi) phi = c[2]; }
+  if (a === 0) { plo = Math.min(plo, cs[0][1]); phi = Math.max(phi, cs[0][1]); }
   const Yp = (val) => yp + hp - ((val - plo) / (phi - plo || 1)) * hp;
-  const pAt = (i) => (i === 0 ? cs[0][1] : cs[i - 1][4]);
   // leverage scale
+  const levAt = (i) => r.sky.lev[Math.max(0, i - 1)];
   let lmax = Math.max(st.cap, st.startLev);
-  for (let k = 0; k < r.sky.lev.length; k++) if (r.sky.lev[k] > lmax) lmax = r.sky.lev[k];
+  for (let i = a; i <= b; i++) if (levAt(i) > lmax) lmax = levAt(i);
   lmax *= 1.12;
   const Yl = (val) => yl + hl - (val / lmax) * hl;
-  const levAt = (i) => r.sky.lev[Math.max(0, i - 1)];
-  const flAt = (i) => (i === 0 ? r.sky.floorStart : r.sky.floor[i - 1]);
+  const inside = (i) => i >= a && i <= b;
   let o = "";
   // grid and axes
   for (const tv of te.list) o += `<line x1="${L}" x2="${W - R}" y1="${Ye(tv)}" y2="${Ye(tv)}" stroke="var(--rule)"/><text x="${L - 8}" y="${Ye(tv) + 4}" text-anchor="end">${esc(tv >= 1000 ? "$" + nf0.format(tv) : "$" + tv)}</text>`;
   for (const tk of timeTicks(t0, t1, narrow ? 3 : 6)) o += `<line x1="${x(tk.t)}" x2="${x(tk.t)}" y1="${yp}" y2="${yl + hl}" stroke="var(--rule)" stroke-dasharray="2 4"/><text x="${x(tk.t)}" y="${H - 6}" text-anchor="middle">${esc(tk.label)}</text>`;
-  // panel titles
   o += `<text x="${L}" y="${yp - 8}" class="ink">${esc(v.coin)} price</text><text x="${L}" y="${ye - 10}" class="ink">Account value, starting with $1,000</text><text x="${L}" y="${yl - 10}" class="ink">Skyfloor leverage</text>`;
   // price panel
-  o += `<path d="${line(n, xi, (i) => Yp(pAt(i)), maxPts)}" fill="none" stroke="var(--ink)" stroke-width="1.25" opacity=".75"/>`;
+  o += `<path d="${line(nb, xi, (i) => Yp(pAt(i)), maxPts, a)}" fill="none" stroke="var(--ink)" stroke-width="1.25" opacity=".75"/>`;
   o += `<text x="${L - 8}" y="${yp + 10}" text-anchor="end">${esc(px(phi))}</text><text x="${L - 8}" y="${yp + hp}" text-anchor="end">${esc(px(plo))}</text>`;
   // below-the-floor field and the floor line
-  const floorD = line(n, xi, (i) => Ye(flAt(i)), maxPts);
+  const floorD = line(nb, xi, (i) => Ye(flAt(i)), maxPts, a);
   o += `<path d="${floorD}L${W - R} ${ye + he}L${L} ${ye + he}Z" fill="var(--below)"/>`;
   o += `<path d="${floorD}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
   // strategy lines, quiet ones first
-  for (const s of series.slice().reverse()) o += `<path d="${line(n, xi, (i) => Ye(eqAt(r[s.id], i)), maxPts)}" fill="none" stroke="${s.color}" stroke-width="${s.w}" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
+  for (const s of series.slice().reverse()) o += `<path d="${line(nb, xi, (i) => Ye(eqAt(r[s.id], i)), maxPts, a)}" fill="none" stroke="${s.color}" stroke-width="${s.w}" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
   // where the stop closed the position
-  const stopK = r.stop.stopped ? S.landedAt(r.stop) : -1;
-  if (stopK >= 0) {
-    const k = stopK + 1, sx = xi(k), sy = Ye(eqAt(r.stop, k)), right = sx < W - R - 110;
+  const stopK = r.stop.stopped ? S.landedAt(r.stop) + 1 : -1;
+  if (stopK >= 0 && inside(stopK)) {
+    const sx = xi(stopK), sy = Ye(eqAt(r.stop, stopK)), right = sx < W - R - 110;
     o += `<circle cx="${sx}" cy="${sy}" r="5" fill="var(--bg)" stroke="var(--plain)" stroke-width="2.5"/>`;
-    o += `<text x="${sx + (right ? 9 : -9)}" y="${sy + 18}" text-anchor="${right ? "start" : "end"}" class="ink">stopped out ${esc(dateOf(tAt(v, k)))}</text>`;
+    o += `<text x="${sx + (right ? 9 : -9)}" y="${sy + 18}" text-anchor="${right ? "start" : "end"}" class="ink">stopped out ${esc(dateOf(tAt(v, stopK), !!zoom))}</text>`;
   }
   // liquidation mark
-  if (r.plain.liq >= 0) {
-    const k = r.plain.liq + 1, lx = xi(k), ly = Ye(eqAt(r.plain, k));
+  const liqK = r.plain.liq >= 0 ? r.plain.liq + 1 : -1;
+  if (liqK >= 0 && inside(liqK)) {
+    const lx = xi(liqK), ly = Ye(eqAt(r.plain, liqK)), right = lx < W - R - 90;
     o += `<circle cx="${lx}" cy="${ly}" r="5" fill="var(--plain)" stroke="var(--bg)" stroke-width="2"/>`;
-    const right = lx < W - R - 90;
-    o += `<text x="${lx + (right ? 9 : -9)}" y="${ly - 9}" text-anchor="${right ? "start" : "end"}" class="ink">liquidated ${esc(dateOf(tAt(v, k)))}</text>`;
+    o += `<text x="${lx + (right ? 9 : -9)}" y="${ly - 9}" text-anchor="${right ? "start" : "end"}" class="ink">liquidated ${esc(dateOf(tAt(v, liqK), !!zoom))}</text>`;
   }
   // leverage panel
-  const levD = line(n, xi, (i) => Yl(levAt(i)), maxPts);
+  const levD = line(nb, xi, (i) => Yl(levAt(i)), maxPts, a);
   o += `<path d="${levD}L${W - R} ${Yl(0)}L${L} ${Yl(0)}Z" fill="var(--sf)" opacity=".22"/><path d="${levD}" fill="none" stroke="var(--sf)" stroke-width="1.5"/>`;
   o += `<line x1="${L}" x2="${W - R}" y1="${Yl(st.cap)}" y2="${Yl(st.cap)}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".6"/>`;
   o += `<text x="${L - 8}" y="${Yl(st.cap) + 4}" text-anchor="end">${esc(lv(st.cap))}</text><text x="${L - 8}" y="${Yl(0) + 4}" text-anchor="end">0×</text>`;
-  // direct labels at the right edge
+  // names at the right edge, beside where each line ends in view
   if (!narrow) {
-    const labs = series.map((s) => ({ y: Ye(r[s.id].end), text: s.short, color: s.color, dash: s.dash, bold: s.id === "sky" }));
-    labs.push({ y: Ye(r.sky.floorEnd), text: "Floor", color: "var(--ink)" });
-    labs.sort((a, b) => a.y - b.y);
+    const labs = series.map((s) => ({ y: Ye(eqAt(r[s.id], b)), text: s.short, color: s.color, dash: s.dash, bold: s.id === "sky" }));
+    labs.push({ y: Ye(flAt(b)), text: "Floor", color: "var(--ink)" });
+    labs.sort((p, q) => p.y - q.y);
     for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 17) labs[i].y = labs[i - 1].y + 17;
     const over = labs[labs.length - 1].y - (ye + he);
     if (over > 0) for (const l of labs) l.y -= over;
@@ -573,9 +675,9 @@ function drawMain() {
   }
   o += `<g id="xh"></g><rect x="${L}" y="${yp}" width="${W - L - R}" height="${yl + hl - yp}" fill="transparent" id="hit"/>`;
   svg.innerHTML = o;
-  geo = { L, R, W, yp, yl, hl, ye, he, n, x, xi, Ye, Yp, Yl, pAt, levAt, flAt, series };
-  svg.setAttribute("aria-label", `${v.coin} price, account value and Skyfloor leverage over the last ${v.per.label}. The table below lists the same results.`);
-  if (hover >= 0) showHover(Math.min(hover, n - 1));
+  geo = { L, R, W, yp, yl, hl, ye, he, n, a, b, x, xi, Ye, Yp, Yl, pAt, levAt, flAt, series };
+  svg.setAttribute("aria-label", `${v.coin} price, account value and Skyfloor leverage ${zoom ? `from ${dateOf(t0, true)} to ${dateOf(t1, true)}` : `over the last ${v.per.label}`}. The table below lists the results for the whole period.`);
+  if (hover >= 0) showHover(Math.min(Math.max(hover, a), b));
 }
 function showHover(i) {
   const g = geo, v = view;
@@ -597,16 +699,40 @@ function showHover(i) {
 function hideHover() { hover = -1; const xh = $("#xh"); if (xh) xh.innerHTML = ""; $("#tip").hidden = true; }
 function indexAt(clientX) {
   const g = geo, box = $("#chart").getBoundingClientRect(), xx = clientX - box.left;
-  let a = 0, b = g.n - 1;
+  let a = g.a, b = g.b;
   while (b - a > 1) { const m = (a + b) >> 1; if (g.xi(m) < xx) a = m; else b = m; }
   return Math.abs(g.xi(a) - xx) <= Math.abs(g.xi(b) - xx) ? a : b;
 }
 const chart = $("#chart");
+let drag = null; // a press on the plot, which becomes a zoom once it has moved
+chart.addEventListener("pointerdown", (e) => {
+  if (!geo) return;
+  const xx = e.clientX - chart.getBoundingClientRect().left;
+  if (xx >= geo.L && xx <= geo.W - geo.R) drag = { x0: xx, i0: indexAt(e.clientX), id: e.pointerId };
+});
 chart.addEventListener("pointermove", (e) => {
   if (!geo) return;
   const xx = e.clientX - chart.getBoundingClientRect().left;
+  if (drag && Math.abs(xx - drag.x0) > 8) {
+    if (!drag.moved) { drag.moved = true; try { chart.setPointerCapture(drag.id); } catch (err) { /* ignore */ } }
+    $("#tip").hidden = true;
+    const x1 = Math.max(geo.L, Math.min(geo.W - geo.R, xx));
+    $("#xh").innerHTML = `<rect x="${Math.min(drag.x0, x1)}" y="${geo.yp}" width="${Math.abs(x1 - drag.x0)}" height="${geo.yl + geo.hl - geo.yp}" fill="var(--sky)" opacity=".14"/>`;
+    return;
+  }
   if (xx < geo.L - 4 || xx > geo.W - geo.R + 4) hideHover(); else showHover(indexAt(e.clientX));
 });
+chart.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (!d.moved) return;
+  const i1 = indexAt(e.clientX), a = Math.min(d.i0, i1), b = Math.max(d.i0, i1);
+  $("#xh").innerHTML = "";
+  if (b - a >= 4) setZoom({ a, b });
+});
+chart.addEventListener("pointercancel", () => { drag = null; hideHover(); });
+chart.addEventListener("dblclick", () => setZoom(null));
 chart.addEventListener("pointerleave", hideHover);
 chart.addEventListener("keydown", (e) => {
   if (!geo) return;
@@ -614,9 +740,9 @@ chart.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
     e.preventDefault();
     const d = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? big : 1);
-    showHover(Math.max(0, Math.min(geo.n - 1, (hover < 0 ? geo.n - 1 : hover) + d)));
+    showHover(Math.max(geo.a, Math.min(geo.b, (hover < 0 ? geo.b : hover) + d)));
   }
-  if (e.key === "Escape") hideHover();
+  if (e.key === "Escape") { hideHover(); setZoom(null); }
 });
 chart.addEventListener("blur", hideHover);
 
@@ -721,6 +847,7 @@ function renderTop() {
   else if (sky.end > plain.end && sky.end > r.one.end) t = `${lead} Skyfloor turned $1,000 into ${whole(sky.end)} on a ${v.coin} ${side}, ahead of a plain ${L} position at ${whole(plain.end)}.`;
   else t = `${lead} Skyfloor ${changeWord(sky.end - sky.start)} on a ${v.coin} ${side}; a plain ${L} position ${changeWord(plain.end - plain.start)}.`;
   $("#finding").textContent = t;
+  if (!$("#sharePanel").hidden) fillShare();
   $("#setupLine").textContent = `$1,000 in a Hyperliquid account, never planned to go below ${money(sky.floorStart)}${st.lock ? " (rising with new highs)" : ""}, starting at ${L} and allowed up to ${lv(st.cap)} after gains. Skyfloor reacts to every move.`;
   const figs = [
     ["Skyfloor", money(sky.end), pct(sky.ret) + (landed >= 0 ? ", out of the market" : "")],
@@ -826,7 +953,7 @@ function renderVersus() {
     : `Over these ${v.per.label}, a plain ${L} position with a stop at ${money(r.stop.floorStart)} never hit it and ended at ${money(r.stop.end)}.`;
   $("#vsStop").textContent = `A stop caps the loss too, but the position stays at full size until the price hits it, and then you are out for good. Skyfloor shrinks the position as the account falls, so a dip that recovers still leaves you in the trade, and it grows the position again as the account climbs. ${stopPart} Skyfloor ended at ${money(r.sky.end)}. A stop costs nothing until it is hit, while Skyfloor pays the chop cost above; in a fast market a stop can also fill well below its price.`;
 }
-function render() { renderTop(); drawMain(); renderSpeed(); renderTable(); renderHow(); renderVersus(); startOutcomes(); }
+function render() { view.move = biggestMove(view); renderTop(); drawMain(); renderZoomBar(); renderSpeed(); renderTable(); renderHow(); renderVersus(); startOutcomes(); syncHash(); }
 const ro = new ResizeObserver(() => { if (view) { drawMain(); if (multDom) drawMults(); drawStrip(); } });
 ro.observe($("#fig"));
 paintControls();
