@@ -18,6 +18,7 @@ contract Handler is Test {
     uint256 public settled; // queued orders already answered
     uint256 public maxFloor;
     uint128 public lastSettled; // the last order the lane answered
+    uint256 public moves;
 
     constructor(MockVenue venue_, Skyfloor sky_) {
         venue = venue_;
@@ -25,9 +26,14 @@ contract Handler is Test {
         maxFloor = sky.positionOf(USER).floor;
     }
 
+    /// The fuzzer favours round numbers, so the direction comes from a hash, not the seed's parity.
     function _move(uint256 seed) internal {
-        px = seed % 2 == 0 ? px * 1002 / 1000 : px * 998 / 1000;
-        vm.warp(block.timestamp + 1);
+        _step(uint256(keccak256(abi.encode(seed, ++moves))) % 2 == 0);
+    }
+
+    function _step(bool up) internal {
+        px = up ? px * 1002 / 1000 : px * 998 / 1000;
+        vm.warp(vm.getBlockTimestamp() + 1);
         venue.setMark(ASSET, px);
     }
 
@@ -53,6 +59,16 @@ contract Handler is Test {
         _track();
     }
 
+    /// A sell-off: the market falls 0.2% a step for up to 40 steps, with a keeper at every step.
+    function fall(uint8 steps) external {
+        for (uint256 i = 0; i <= steps % 40; i++) {
+            _step(false);
+            _settleAll();
+            _keeper();
+        }
+        _track();
+    }
+
     /// The market moves and a keeper acts before any result arrives.
     function slowTick(uint256 seed) external {
         _move(seed);
@@ -65,7 +81,9 @@ contract Handler is Test {
     function lostResult(uint256 seed) external {
         _move(seed);
         uint256 n = venue.queued();
-        for (; settled < n; settled++) venue.settleSilently(settled);
+        for (; settled < n; settled++) {
+            venue.settleSilently(settled);
+        }
         _keeper();
         _track();
     }

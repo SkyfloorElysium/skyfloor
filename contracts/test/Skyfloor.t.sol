@@ -40,7 +40,7 @@ contract SkyfloorTest is Test {
     }
 
     function move(uint256 px) internal {
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         venue.setMark(HYPE, px);
     }
 
@@ -136,7 +136,7 @@ contract SkyfloorTest is Test {
         (bool due,,,) = sky.check(ALICE);
         assertFalse(due);
 
-        vm.warp(block.timestamp + 3);
+        vm.warp(vm.getBlockTimestamp() + 3);
         venue.setMark(HYPE, 36e18);
         sky.rebalance(ALICE); // the silent order no longer blocks
         assertEq(venue.queued(), 3);
@@ -148,7 +148,7 @@ contract SkyfloorTest is Test {
         venue.settle(0);
         move(38e18);
         sky.rebalance(ALICE); // order 2, never answered in time
-        vm.warp(block.timestamp + 4);
+        vm.warp(vm.getBlockTimestamp() + 4);
         venue.setMark(HYPE, 37e18);
         sky.rebalance(ALICE); // order 3
         venue.settle(1); // order 2 answers late
@@ -158,7 +158,7 @@ contract SkyfloorTest is Test {
     function test_AReadingFromBeforeTheFillIsRefused() public {
         venue.setAsync(true);
         openAlice(1, false);
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         venue.settle(0); // the opening order fills at $40, and its result arrives now
         venue.setMark(HYPE, 38e18); // a reading stamped in the same second can't prove it is after the fill
         (bool due,,,) = sky.check(ALICE);
@@ -254,7 +254,7 @@ contract SkyfloorTest is Test {
 
     function test_StaleReadingsAreRefused() public {
         openAlice(1, false);
-        vm.warp(block.timestamp + 6);
+        vm.warp(vm.getBlockTimestamp() + 6);
         vm.expectRevert(Skyfloor.StaleReading.selector);
         sky.rebalance(ALICE);
         (bool due,,,) = sky.check(ALICE);

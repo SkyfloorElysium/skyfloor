@@ -77,7 +77,7 @@ contract VectorsTest is Test {
         sky.open(ASSET, int8(j.readInt(string.concat(k, ".dir"))), plan);
 
         for (uint256 i = 1; i < prices.length; i++) {
-            vm.warp(block.timestamp + 1);
+            vm.warp(vm.getBlockTimestamp() + 1);
             venue.setMark(ASSET, prices[i]);
             (bool due,,,) = sky.check(user);
             if (due) sky.rebalance(user);
