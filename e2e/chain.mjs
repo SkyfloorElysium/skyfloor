@@ -34,7 +34,9 @@ if (cmd === "setup") {
     return (await pub.waitForTransactionReceipt({ hash })).contractAddress;
   };
   const venue = await deploy("MockVenue", []);
-  const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 5n, 3n]);
+  // A reading may be 60 seconds old here, not 5: the mock's price only gets a new time when the test sets
+  // one, and starting Chrome on a CI runner can take longer than 5 seconds. Staleness has unit tests.
+  const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n]);
   const venueAbi = artifact("MockVenue").abi;
   for (const [asset, price] of [[159, 40], [0, 90000]]) {
     const hash = await wallet(deployer).writeContract({ address: venue, abi: venueAbi, functionName: "setMark", args: [asset, wad(price)] });
