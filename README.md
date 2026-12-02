@@ -1,6 +1,6 @@
 # Skyfloor
 
-Leverage with a floor for your Hyperliquid position. You choose the most you can lose; Skyfloor keeps the position at a multiple of the cushion above that floor, trimming it as the account falls and growing it as it climbs. It is built for Elysium, where a contract can trade on your own Hyperliquid account in about 100 ms through an agent that can't withdraw.
+Leverage with a floor for your Hyperliquid position. You choose the most you can lose; Skyfloor keeps the position at a multiple of the cushion above that floor, trimming it as the account falls and growing it as it climbs. It is built for Elysium, where a contract sees Hyperliquid data 150 to 350 ms old and trades on your own Hyperliquid account in about 100 ms, through an agent that can't withdraw.
 
 Skyfloor is not live yet. This repository holds the simulator, the contracts, a keeper and the app.
 
@@ -36,6 +36,7 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 - `site/sim.js` is the engine. It walks each candle open, low, high, close (or open, high, low, close) in steps of at most 0.2%, and charges taker fees, slippage and Hyperliquid's real hourly funding.
 - `site/data/` holds candles and funding rates fetched by `tools/fetch-hl.mjs` (the Price data workflow).
 - `test/` runs with `npm test` on Node 22, with no dependencies.
+- `tools/backtest.mjs` runs every window of the last 180 days through the engine, for all four markets, and compares Skyfloor with plain leverage, the same position with a stop at the floor, and 1×: `node tools/backtest.mjs 30 balanced long`.
 
 `site/live.html` is the app itself: connect a wallet, let Skyfloor trade the Hyperliquid account, open a plan and watch it, with every trade read back from the contract's events. It lists no network until Skyfloor is deployed (`site/deployments.json`). `e2e/live.py` runs it in Chrome against a local chain with the mock venue: connect, allow, fund, open, a keeper trim after a drop, then stop and sell.
 
