@@ -40,6 +40,10 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 - A plan can only open on an account that holds no position in that market.
 - If someone trades the account by hand, the next rebalance trades back toward the rule's target, turning a wrong-way position around if needed.
 
+## Invariant tests
+
+`contracts/test/Invariants.t.sol` drives a plan through random sequences: the market moving 0.2% a step, order results arriving late or twice, and keepers calling at any moment. After every step it checks that the floor never falls, the account stays above the floor (give or take trading costs), leverage stays near the cap, and no order waits for a result that already came.
+
 ## What can still go wrong
 
 - **Gaps.** A move larger than about `1 / multiplier` between two reactions skips past the floor before the position can shrink. On Elysium a reaction takes the data's age (150 to 350 ms) plus the lane (about 100 ms); a crash faster than that still gets through. The simulator shows how often this happened in real history at hourly and daily speeds.

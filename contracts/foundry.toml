@@ -11,3 +11,8 @@ fs_permissions = [{ access = "read", path = "./test/vectors" }]
 
 [fuzz]
 runs = 512
+
+[invariant]
+runs = 64
+depth = 200
+fail_on_revert = false
