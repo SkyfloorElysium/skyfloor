@@ -24,6 +24,9 @@ const ASSET = 1;
 let anvil, publicClient, wallet, venue, sky;
 const port = 18545 + Math.floor(Math.random() * 1000);
 
+// Moves the local chain's clock forward, so the next block carries a later Hyperliquid reading.
+const later = (seconds) => publicClient.request({ method: "evm_increaseTime", params: [seconds] });
+
 async function send(account, address, abi, functionName, args) {
   const hash = await wallet(account).writeContract({ address, abi, functionName, args });
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
@@ -73,6 +76,7 @@ test("the keeper finds open plans and rebalances only when one is due", { skip }
   assert.deepEqual(await keeper.tick(), [], "nothing to do right after opening");
   assert.ok(keeper.accounts.has(user.address));
 
+  await later(2); // Skyfloor ignores readings from the same second as its last fill
   await send(deployer, venue.address, venue.abi, "setMark", [ASSET, wad(38)]); // -5%
   const sent = await keeper.tick();
   assert.equal(sent.length, 1);

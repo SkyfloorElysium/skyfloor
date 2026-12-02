@@ -24,15 +24,16 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 
 1. A keeper calls `check(account)` off-chain every Elysium block (about 100 ms). It answers whether `rebalance` would act: trade, or lift the floor.
 2. When it would, the keeper calls `rebalance(account)`. Anyone may call it; it can only do what the rule says.
-3. The contract reads the account value, the position and the mark price through the venue, and refuses readings older than `maxAge`.
+3. The contract reads the account value, the position and the mark price through the venue. It refuses readings older than `maxAge`, and any reading that is not newer than the last order's result: market data reaches Elysium 150 to 350 ms after HyperCore, so a reading taken right after a fill can still show the position from before it, and acting on it would trade twice.
 4. It applies the rule, stores the floor and the recorded high, and sends one immediate-or-cancel limit order within `slippage` of the mark. Orders that shrink the position are reduce-only.
-5. The venue reports the result through `onOrderResult`. Until then, or until `orderTimeout` passes, no second order goes out for that account.
+5. The venue reports the result through `onOrderResult`. Until then, or until `orderTimeout` passes, no second order goes out for that account. Results are idempotent: a repeated or unknown one is ignored, as Kinetiq recommends for the lane's callbacks.
 
 `open` sends the first order. `close(flatten)` stops the plan and, with `flatten`, sends a reduce-only order for the whole position. The owner can also close or withdraw on Hyperliquid directly at any time, and revoke the agent there.
 
 ## Safety checks in v0
 
 - Readings older than `maxAge` revert; a missing price reverts.
+- A reading must come from Hyperliquid state newer than the last order's result (or, if no result arrives, newer than the order plus `orderTimeout`).
 - One order in flight per account, with a timeout so a lost result cannot freeze the plan.
 - Every order carries a limit price within `slippage` of the mark.
 - Plans must stay inside these bounds: max loss 1% to 90%, start leverage at least 0.1×, cap from the start leverage up to 15×, multiplier at most 50, band 1% to 50%.
@@ -49,15 +50,21 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 
 ## Fees
 
-Open. If Elysium's lane passes Hyperliquid builder codes, Skyfloor charges a small builder fee per order (the simulator assumes 0.02%). Otherwise the fee is charged on Elysium per plan.
+Open. Kinetiq's docs say fills belong to the user's account at the user's own fee tier. If the lane passes Hyperliquid builder codes, Skyfloor charges a small builder fee per order (the simulator assumes 0.02%); otherwise the fee is charged on Elysium per plan.
 
-## Waiting on Kinetiq
+## What Kinetiq has published, and what it hasn't
 
-The adapter behind `IVenue` needs:
+From the [trading](https://elysium.kinetiq.xyz/docs/trading-on-hypercore-from-elysium) and [market data](https://elysium.kinetiq.xyz/docs/hypercore-market-data) pages:
 
-- the data precompile calls and units for account value, position and mark price, and the timestamp of the state they come from
-- how an account approves a contract as a trading-only agent for the lane
-- the order call and the shape of the result callback
+- A dapp's contract binds the user's HyperCore account on the ElysiumCoreWriter predeploy and names a registrar: Kinetiq's managed signing service or its own agent. The HyperCore account approves that agent, which HyperCore lets place and cancel orders but never withdraw or transfer. The user can revoke it with one HyperCore action.
+- Contracts emit order intents; the keeper signs each as the agent, about 100 ms from intent to resting order. Results come back to the contract only if it opts in and prefunds a small HYPE escrow for callback gas, and callbacks should deduplicate by intent nonce.
+- Market data covers order books, oracle, mark and spot prices, balances and positions, at HyperCore block granularity (about 70 ms) and 150 to 350 ms fresh. Every response carries the HyperCore block height and timestamp it came from, and stale reads fail visibly. The sequencer attests to the data; HyperCore doesn't prove it.
+
+Still missing, and needed by the adapter behind `IVenue`:
+
+- the predeploy and precompile addresses, function signatures and units
+- the order types: immediate-or-cancel, reduce-only and client order ids
+- the callback's format, and whether it carries the HyperCore block of the fill (that would let `validAfter` use block heights instead of seconds)
 - whether builder codes ride along with lane orders
 
 ## Next

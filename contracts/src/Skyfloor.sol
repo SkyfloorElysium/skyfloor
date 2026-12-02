@@ -21,6 +21,7 @@ contract Skyfloor is IVenueCallback {
         int8 dir; // 1 long, -1 short
         bool active;
         uint64 pendingSince;
+        uint64 validAfter; // readings must come from Hyperliquid state newer than this (unix seconds)
         uint128 pending; // client order id still waiting for its result, 0 if none
         uint256 floor;
         uint256 top;
@@ -60,6 +61,7 @@ contract Skyfloor is IVenueCallback {
     error PositionNotEmpty();
     error TooSmall();
     error OrderPending();
+    error ReadingBeforeLastOrder();
     error NotVenue();
 
     constructor(IVenue venue_, uint256 minOrder_, uint256 slippage_, uint256 maxAge_, uint256 orderTimeout_) {
@@ -93,6 +95,7 @@ contract Skyfloor is IVenueCallback {
         p.active = true;
         p.pending = 0;
         p.pendingSince = 0;
+        p.validAfter = 0;
         p.floor = floor;
         p.top = e;
         emit Opened(msg.sender, asset, dir, plan, e, floor);
@@ -106,7 +109,11 @@ contract Skyfloor is IVenueCallback {
         Position storage p = _positions[account];
         if (!p.active) revert NotOpen();
         if (_blocked(p)) revert OrderPending();
-        return _rebalance(account, p, _read(account, p.asset));
+        IVenue.AccountView memory a = _read(account, p.asset);
+        // Market data reaches Elysium 150 to 350 ms late, so a reading taken right after an order
+        // settles can still show the position from before it. Acting on it would trade twice.
+        if (a.time <= p.validAfter) revert ReadingBeforeLastOrder();
+        return _rebalance(account, p, a);
     }
 
     /// @notice Stops the caller's plan. With `flatten`, also sends a reduce-only order that closes
@@ -133,7 +140,8 @@ contract Skyfloor is IVenueCallback {
         bool trade;
         uint256 top;
         (floor, top, target, trade) = SkyfloorMath.decide(a.equity, p.floor, p.top, exposure, p.plan, minOrder);
-        due = (trade || top != p.top) && !_blocked(p) && a.markPx != 0 && a.time + maxAge >= block.timestamp;
+        due = (trade || top != p.top) && !_blocked(p) && a.markPx != 0 && a.time + maxAge >= block.timestamp
+            && a.time > p.validAfter;
     }
 
     function positionOf(address account) external view returns (Position memory) {
@@ -141,14 +149,17 @@ contract Skyfloor is IVenueCallback {
     }
 
     /// @inheritdoc IVenueCallback
+    /// @dev Idempotent: a result for an unknown or already settled order is ignored.
     function onOrderResult(uint128 cloid, bool ok, int256 filled) external {
         if (msg.sender != address(venue)) revert NotVenue();
         address account = orderAccount[cloid];
+        if (account == address(0)) return;
         delete orderAccount[cloid];
         Position storage p = _positions[account];
         if (p.pending == cloid) {
             p.pending = 0;
             p.pendingSince = 0;
+            p.validAfter = uint64(block.timestamp);
         }
         emit OrderSettled(account, cloid, ok, filled);
     }
@@ -184,6 +195,7 @@ contract Skyfloor is IVenueCallback {
     ) internal {
         p.pending = cloid;
         p.pendingSince = uint64(block.timestamp);
+        p.validAfter = uint64(block.timestamp + orderTimeout); // if no result ever comes back
         orderAccount[cloid] = account;
         venue.placeOrder(account, p.asset, isBuy, size, limitPx, reduceOnly, cloid);
     }

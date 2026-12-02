@@ -155,6 +155,33 @@ contract SkyfloorTest is Test {
         assertEq(sky.positionOf(ALICE).pending, 3);
     }
 
+    function test_AReadingFromBeforeTheFillIsRefused() public {
+        venue.setAsync(true);
+        openAlice(1, false);
+        vm.warp(block.timestamp + 1);
+        venue.settle(0); // the opening order fills at $40, and its result arrives now
+        venue.setMark(HYPE, 38e18); // a reading stamped in the same second can't prove it is after the fill
+        (bool due,,,) = sky.check(ALICE);
+        assertFalse(due, "the latest reading may predate the fill");
+        vm.expectRevert(Skyfloor.ReadingBeforeLastOrder.selector);
+        sky.rebalance(ALICE);
+        move(38e18); // a reading from after the fill
+        (due,,,) = sky.check(ALICE);
+        assertTrue(due);
+        assertTrue(sky.rebalance(ALICE));
+    }
+
+    function test_DuplicateOrUnknownResultsAreIgnored() public {
+        venue.setAsync(true);
+        openAlice(1, false);
+        vm.startPrank(address(venue));
+        sky.onOrderResult(1, true, 50e18);
+        sky.onOrderResult(1, true, 50e18); // the same result twice
+        sky.onOrderResult(77, true, 1e18); // an order Skyfloor never sent
+        vm.stopPrank();
+        assertEq(sky.positionOf(ALICE).pending, 0);
+    }
+
     function test_StaleReadingsAreRefused() public {
         openAlice(1, false);
         vm.warp(block.timestamp + 6);

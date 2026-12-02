@@ -7,6 +7,7 @@ export const skyfloorAbi = parseAbi([
   "event Opened(address indexed account, uint32 asset, int8 dir, (uint64 maxLoss, uint64 startLev, uint64 cap, uint64 band, bool lock) plan, uint256 equity, uint256 floor)",
   "event Closed(address indexed account, bool flatten)",
   "error OrderPending()",
+  "error ReadingBeforeLastOrder()",
   "error NotOpen()",
   "error StaleReading()",
   "error NoPrice()",
