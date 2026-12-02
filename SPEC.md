@@ -89,7 +89,6 @@ Still missing, and assumed in `IElysiumLane.sol` until it is out:
 
 ## Next
 
-1. Publish the simulator with real Hyperliquid data.
-2. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
-3. App: walk the owner through the account setup above, checking each step on chain.
-4. Mainnet with conservative limits.
+1. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
+2. App: linking is in (`link()`, tested in Chrome against the real venue). Still to come: approving the agent on Hyperliquid from the app, and checking cross margin and the leverage setting before a plan opens.
+3. Mainnet with conservative limits.

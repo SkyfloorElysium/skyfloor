@@ -222,13 +222,15 @@ function abis() {
     "error PositionNotEmpty()", "error TooSmall()", "error OrderPending()", "error ReadingBeforeLastOrder()", "error NotVenue()",
     // raised by the Elysium venue underneath
     "error NotBound()", "error IsolatedMargin()", "error UnsupportedAsset()", "error OrderTooSmall()", "error OrderTooLarge()",
-    "error ReadFailed(address precompile)",
+    "error ReadFailed(address precompile)", "error NotLinked()", "error AlreadyLinked()",
   ]);
   venueAbi = V.parseAbi([
     "function accountView(address account, uint32 asset) view returns ((int256 equity, int256 size, uint256 markPx, uint256 time))",
     "function isAgent(address account, address agent) view returns (bool)",
     "function fund(address account, uint32 asset, int256 usd)",
     "function setAgent(address account, address agent, bool on)",
+    "function link() payable returns (address)",
+    "function linkOf(address account) view returns (address)",
   ]);
 }
 const REASONS = {
@@ -242,7 +244,9 @@ const REASONS = {
   NotOpen: "There is no open plan on this account.",
   OrderPending: "An order is still on its way. Try again in a few seconds.",
   ReadingBeforeLastOrder: "Hyperliquid's data hasn't caught up with the last order yet. Try again in a second.",
-  NotBound: "Link your Hyperliquid account to Skyfloor on Elysium first (step 1).",
+  NotBound: "Elysium no longer has your Hyperliquid account bound to your Skyfloor link. Approve the agent on Hyperliquid again, then come back.",
+  NotLinked: "Link your Hyperliquid account first (step 1).",
+  AlreadyLinked: "Your Hyperliquid account is already linked.",
   IsolatedMargin: "Switch this market to cross margin on Hyperliquid. Skyfloor counts your whole account behind the position.",
   UnsupportedAsset: "Skyfloor can't trade this market.",
   OrderTooSmall: "That order is smaller than Hyperliquid's smallest size for this market.",
@@ -351,8 +355,8 @@ $("#connect").addEventListener("click", connect);
 window.ethereum?.on?.("accountsChanged", () => location.reload());
 window.ethereum?.on?.("chainChanged", () => location.reload());
 
-async function send(functionName, args, address = net.skyfloor, abi = skyAbi) {
-  const hash = await wallet.writeContract({ address, abi, functionName, args });
+async function send(functionName, args, address = net.skyfloor, abi = skyAbi, value) {
+  const hash = await wallet.writeContract({ address, abi, functionName, args, ...(value ? { value } : {}) });
   const receipt = await pub.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The transaction failed on-chain.");
   return receipt;
@@ -384,21 +388,31 @@ async function showOpen() {
   $("#openCard").hidden = false;
   $("#planCard").hidden = true;
   const asset = net.assets[st.coin];
-  const [agent, view] = await Promise.all([
+  const elysium = net.venueKind === "elysium";
+  const [agent, view, link] = await Promise.all([
     pub.readContract({ address: net.venue, abi: venueAbi, functionName: "isAgent", args: [account, net.skyfloor] }),
     pub.readContract({ address: net.venue, abi: venueAbi, functionName: "accountView", args: [account, asset] }),
+    elysium ? pub.readContract({ address: net.venue, abi: venueAbi, functionName: "linkOf", args: [account] }) : null,
   ]);
+  const linked = elysium && !/^0x0+$/.test(link);
   lastEquity = Math.max(0, num(view.equity));
   $("#stepAgent").classList.toggle("done", agent);
   $("#stepFund").classList.toggle("done", lastEquity > 0);
   $("#title").textContent = "Open a Skyfloor plan";
   $("#sub").textContent = "Pick the most you can lose and the leverage to start at. Skyfloor keeps the account above that floor.";
   $("#figs").innerHTML = "";
-  $("#agentActions").innerHTML = agent ? "" : net.testVenue ? `<button type="button" id="approve">Allow Skyfloor on the test venue</button>` : "";
-  if (!agent && !net.testVenue) $("#agentNote").textContent = "Skyfloor needs permission to place and cancel orders on your Hyperliquid account. It can't withdraw or move funds, and you can revoke it at any time. Approve it on Hyperliquid, then come back.";
+  $("#agentActions").innerHTML = agent ? "" : net.testVenue ? `<button type="button" id="approve">Allow Skyfloor on the test venue</button>` : elysium && !linked ? `<button type="button" id="linkBtn">Link your Hyperliquid account</button>` : "";
+  if (agent && elysium) $("#agentNote").textContent = "Linked. Skyfloor sends orders through a small contract of your own on Elysium, and it can place and cancel orders and nothing else. You can revoke it on Hyperliquid at any time.";
+  else if (!agent && elysium) {
+    const escrow = Number(net.resultsEscrow || 0);
+    $("#agentNote").textContent = linked
+      ? `Your link is ready. Approve Skyfloor's agent${net.agent ? ` ${net.agent}` : ""} on Hyperliquid, then come back. It can place and cancel orders and nothing else.`
+      : `Skyfloor sends orders through a small contract of your own on Elysium, linked to your Hyperliquid account. It can place and cancel orders and nothing else: it can't withdraw or move funds, and you can revoke it at any time.${escrow > 0 ? ` Linking puts ${escrow} HYPE aside to pay for order results.` : ""}`;
+  } else if (!agent && !net.testVenue) $("#agentNote").textContent = "Skyfloor needs permission to place and cancel orders on your Hyperliquid account. It can't withdraw or move funds, and you can revoke it at any time. Approve it on Hyperliquid, then come back.";
   $("#fundNote").textContent = lastEquity > 0 ? `The account holds ${money(lastEquity)}.` : "The Hyperliquid account is empty.";
   $("#fundActions").innerHTML = net.testVenue ? `<button type="button" id="addFunds">Add $1,000 of test funds</button>` : "";
   $("#approve")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("setAgent", [account, net.skyfloor, true], net.venue, venueAbi)));
+  $("#linkBtn")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("link", [], net.venue, venueAbi, V.parseUnits(String(net.resultsEscrow || 0), 18))));
   $("#addFunds")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("fund", [account, asset, 1000n * 10n ** 18n], net.venue, venueAbi)));
   $("#open").disabled = busy || !agent || lastEquity <= 0;
   planNote();

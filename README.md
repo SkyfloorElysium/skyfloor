@@ -38,7 +38,7 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 - `test/` runs with `npm test` on Node 22, with no dependencies.
 - `tools/backtest.mjs` runs every window of the last 180 days through the engine, for all four markets, and compares Skyfloor with plain leverage, the same position with a stop at the floor, and 1×: `node tools/backtest.mjs 30 balanced long`.
 
-`site/live.html` is the app itself: connect a wallet, let Skyfloor trade the Hyperliquid account, open a plan and watch it, with every trade read back from the contract's events. It lists no network until Skyfloor is deployed (`site/deployments.json`). `e2e/live.py` runs it in Chrome against a local chain with the mock venue: connect, allow, fund, open, a keeper trim after a drop, then stop and sell.
+`site/live.html` is the app itself: connect a wallet, let Skyfloor trade the Hyperliquid account, open a plan and watch it, with every trade read back from the contract's events. It lists no network until Skyfloor is deployed (`site/deployments.json`). `e2e/live.py` runs it in Chrome against a local chain twice. With the mock venue: connect, allow, fund, open, a keeper trim after a drop, a restart, then stop and sell. With the real `ElysiumVenue`, behind a mock lane and mock HyperCore precompiles set on the chain: connect, link the account, open, the order filling, a keeper trim, then stop and sell.
 
 `site/app.html` is a demo of the app on replayed prices: it replays the last 30 days of real prices through the same rule, step by step, with the live floor, cushion, leverage, the next trigger prices and every trade in an activity feed.
 
