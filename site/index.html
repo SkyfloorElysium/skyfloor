@@ -231,6 +231,9 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
     <div class="fig strip"><svg id="strip" role="img" aria-label="How each way of holding the position ended across reshuffled histories"></svg></div>
     <p class="status" id="outStatus" role="status"></p>
     <div class="scroll"><table id="outTable" class="stack"></table></div>
+    <h2 id="setTitle" style="margin-top:clamp(32px,5vw,56px)">Careful, Balanced or Bold?</h2>
+    <p class="lede" style="margin-top:12px" id="setLede">The three setups on the same market and the same reshuffled histories.</p>
+    <div class="scroll"><table id="setTable" class="stack"></table></div>
   </div>
 </section>
 
@@ -885,15 +888,50 @@ function startOutcomes() {
   const step = () => {
     if (my !== outRun) return;
     const t0 = performance.now();
-    while (out.res.length < OUT_N && performance.now() - t0 < 35) out.res.push(S.outcome(S.reshuffle(v.path, blocks, rnd), setup, v.opt));
+    while (out.res.length < OUT_N && performance.now() - t0 < 35) {
+      const path = S.reshuffle(v.path, blocks, rnd), o = S.outcome(path, setup, v.opt);
+      o.presets = PRESET_KEYS.map((k) => {
+        const r = S.run(path, Object.assign({ kind: "sky", dir: st.dir, band: st.band, react: "move" }, S.PRESETS[k]), v.opt);
+        return { end: r.end, landed: S.landedAt(r) >= 0 };
+      });
+      out.res.push(o);
+    }
     out.done = out.res.length >= OUT_N;
     $("#outStatus").textContent = out.done ? "" : `Replaying history ${out.res.length} of ${OUT_N}`;
     drawStrip();
-    if (out.done) renderOutcomes(); else setTimeout(step, 0);
+    if (out.done) { renderOutcomes(); renderSetups(); } else setTimeout(step, 0);
   };
   step();
 }
 const sorted = (id) => out.res.map((r) => r[id]).sort((a, b) => a - b);
+const PRESET_KEYS = ["careful", "balanced", "bold"];
+
+// The three presets side by side: this history, the reshuffled ones, and what chop costs each.
+function renderSetups() {
+  const v = view, n = out.res.length, custom = presetOf() === "";
+  const weekly = (p) => { const m = p.startLev / p.maxLoss; return 1 - Math.exp(-((m * m - m) * v.vol * v.vol * 7) / 2); };
+  const rows = PRESET_KEYS.map((k, j) => {
+    const p = S.PRESETS[k], r = S.run(v.path, Object.assign({ kind: "sky", dir: st.dir, band: st.band, react: "move" }, p), v.opt);
+    const ends = out.res.map((o) => o.presets[j].end).sort((a, b) => a - b);
+    return { key: k, name: PRESET_NAMES[k], p, end: r.end, mid: ends[Math.floor(n / 2)], worst: ends[0], best: ends[n - 1], landed: out.res.filter((o) => o.presets[j].landed).length, chop: weekly(p) };
+  });
+  if (custom) {
+    const ends = sorted("sky");
+    rows.push({ key: "", name: "Your setup", p: { maxLoss: st.maxLoss, startLev: st.startLev, cap: st.cap }, end: v.res.sky.end, mid: ends[Math.floor(n / 2)], worst: ends[0], best: ends[n - 1], landed: out.res.filter((o) => o.skyLanded).length, chop: weekly(st) });
+  }
+  const head = ["", "Can lose", "Starts at", "Up to", "This history", "Middle", "Worst", "Best", "Landed on the floor", "Chop cost a week"];
+  $("#setTable").innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>` + rows.map((r) => {
+    const cells = [money(r.p.maxLoss * 1000), lv(r.p.startLev), lv(r.p.cap), money(r.end), money(r.mid), money(r.worst), money(r.best), `${r.landed} of ${n}`, `${pc(r.chop)} of the cushion`];
+    const mine = custom ? r.key === "" : r.key === presetOf();
+    return `<tr${mine ? ' class="me"' : ""}><td>${esc(r.name)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
+  }).join("") + "</tbody>";
+  const safest = rows.slice(0, 3).reduce((a, b) => (b.landed < a.landed ? b : a));
+  const richest = rows.slice(0, 3).reduce((a, b) => (b.mid > a.mid ? b : a));
+  $("#setTitle").textContent = safest === richest
+    ? `${safest.name} came out best both ways: the best middle result (${money(safest.mid)}) and the fewest landings on its floor (${safest.landed} of ${n}).`
+    : `${richest.name} had the best middle result (${money(richest.mid)}); ${safest.name} landed on its floor least often (${safest.landed} of ${n}).`;
+  $("#setLede").textContent = `Each setup on this ${v.coin} ${v.dir > 0 ? "long" : "short"} and on the same ${n} reshuffled histories of these ${v.per.label}. Middle, worst and best are where those histories ended. Chop cost is roughly what a market that goes nowhere takes from the cushion each week at this volatility: the higher the multiplier, the faster it bleeds.`;
+}
 function drawStrip() {
   const svg = $("#strip"), W = svg.clientWidth, H = svg.clientHeight;
   if (!out || !W || !H || !out.res.length) return;
