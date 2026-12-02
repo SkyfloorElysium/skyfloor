@@ -1007,13 +1007,17 @@ $("#move").addEventListener("input", (e) => setMove(+e.target.value));
 
 function renderTop() {
   const v = view, r = v.res, sky = r.sky, plain = r.plain, L = lv(st.startLev), side = v.dir > 0 ? "long" : "short";
+  const an = (w) => (/^[AEIOU]/.test(w) ? "an " : "a ") + w; // an ETH long, a BTC long
+  // how far the market moved against the position over the period, as a fraction (negative when it moved in favour)
+  const px = v.path.price, against = -v.dir * (px[px.length - 1] / px[0] - 1);
   const landed = S.landedAt(sky), lead = PREVIEW ? `On ${v.per.label} of made-up prices,` : `Over the last ${v.per.label},`, liqDay = plain.liq >= 0 ? dateOf(tAt(v, plain.liq + 1)) : "";
   let t;
   if (plain.liq >= 0 && landed < 0) t = `${lead} a plain ${L} ${v.coin} ${side} was liquidated on ${liqDay}. Skyfloor ${changeWord(sky.end - sky.start)}${sky.gap >= 0 ? " and stayed above its floor" : ""}.`;
   else if (plain.liq >= 0) t = `${lead} a plain ${L} ${v.coin} ${side} was liquidated on ${liqDay}. Skyfloor landed on its floor with ${whole(sky.end)}.`;
+  else if (landed >= 0 && against > 0.05) t = `${lead} ${v.coin} ${v.dir > 0 ? "fell" : "rose"} ${pc(against)}. Skyfloor stopped at its ${whole(sky.floorEnd)} floor on ${dateOf(tAt(v, landed + 1))}; a plain ${L} ${side} ${changeWord(plain.end - plain.start)}.`;
   else if (landed >= 0) t = `${lead} ${v.coin} chopped Skyfloor down to its ${whole(sky.floorEnd)} floor by ${dateOf(tAt(v, landed + 1))}. A plain ${L} ${side} ${changeWord(plain.end - plain.start)}.`;
-  else if (sky.end > plain.end && sky.end > r.one.end) t = `${lead} Skyfloor turned $1,000 into ${whole(sky.end)} on a ${v.coin} ${side}, ahead of a plain ${L} position at ${whole(plain.end)}.`;
-  else t = `${lead} Skyfloor ${changeWord(sky.end - sky.start)} on a ${v.coin} ${side}; a plain ${L} position ${changeWord(plain.end - plain.start)}.`;
+  else if (sky.end > plain.end && sky.end > r.one.end) t = `${lead} Skyfloor turned $1,000 into ${whole(sky.end)} on ${an(v.coin)} ${side}, ahead of a plain ${L} position at ${whole(plain.end)}.`;
+  else t = `${lead} Skyfloor ${changeWord(sky.end - sky.start)} on ${an(v.coin)} ${side}; a plain ${L} position ${changeWord(plain.end - plain.start)}.`;
   $("#finding").textContent = t;
   if (!$("#sharePanel").hidden) fillShare();
   $("#setupLine").textContent = `$1,000 in a Hyperliquid account, never planned to go below ${money(sky.floorStart)}${st.lock ? " (rising with new highs)" : ""}, starting at ${L} and allowed up to ${lv(st.cap)} after gains. Skyfloor reacts to every move.`;
