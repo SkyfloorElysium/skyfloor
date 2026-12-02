@@ -221,6 +221,33 @@ test("reshuffled histories are made of whole days of the real one", () => {
   assert.ok(o.sky >= 750 - 1 || o.skyBelow);
 });
 
+test("the live view plays the same plan as the simulation, step by step", () => {
+  const set = walk(11, 24 * 20, 60, 0.06);
+  const path = S.buildPath(set, flatFunding(set, 0.00002));
+  for (const setup of [{ dir: 1, ...balanced, lock: true }, { dir: -1, maxLoss: 0.3, startLev: 3, cap: 5 }]) {
+    const r = S.run(path, { kind: "sky", ...setup, react: "move" });
+    const lv = S.live(path, setup);
+    const events = [];
+    while (!lv.done()) events.push(...lv.advance(997));
+    close(lv.state.E, r.end, 1e-12);
+    assert.equal(lv.state.trades, r.trades);
+    assert.equal(events.filter((e) => e.kind !== "floor").length, r.trades);
+    assert.equal(events[0].kind, "open");
+    assert.equal(lv.state.k, set.candles.length);
+  }
+});
+
+test("the live view says at which prices the rule acts next", () => {
+  const path = S.buildPath(series([100, 100]), []);
+  const lv = S.live(path, { dir: 1, ...balanced });
+  lv.advance(1); // opens 20 coins at $100, paying 0.08% of $2,000
+  const E0 = 1000 - 1.6, t = lv.triggers();
+  // It trims once the position is 20% over target: 20P = 1.2 x 8 x (E0 + 20(P - 100) - 750)
+  close(t.down, (9.6 * (2750 - E0)) / 172, 1e-6);
+  // and adds once it is 20% under: 20P = 0.8 x 8 x (E0 + 20(P - 100) - 750)
+  close(t.up, (6.4 * (2750 - E0)) / 108, 1e-6);
+});
+
 test("helpers: last days, daily volatility, determinism", () => {
   const set = walk(5, 24 * 180, 60, 0.05);
   assert.equal(S.lastDays(set, 90).candles.length, 24 * 90);

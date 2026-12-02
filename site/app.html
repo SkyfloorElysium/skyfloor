@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyfloor app demo</title>
+<meta name="description" content="Watch a Skyfloor plan hold a Hyperliquid position above its floor, replayed on real prices.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Skyfloor app demo">
+<meta property="og:description" content="Watch a Skyfloor plan hold a Hyperliquid position above its floor, replayed on real prices.">
+<meta property="og:url" content="https://skyfloorelysium.github.io/skyfloor/app.html">
+<meta property="og:image" content="https://skyfloorelysium.github.io/skyfloor/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE a shipped trading app: calm, exact, nothing decorative
+   IDEA a flight instrument: altitude (account value) above the ground (floor), the canopy riding the line
+   PICTURE the live flight profile: account value growing across the window, floor below, canopy at the tip
+   COLOUR white (night: deep sky #0a2147), brand sky #1c6dd0 header, canopy #ff5b1f for Skyfloor, pale sky under the floor
+   TYPE Saira: 700 for figures and titles, 400 and 500 for text, tabular figures in the feed
+   LAYOUT sky header with plan title and four instruments; chart card and side card; activity and plan below; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a2147);--ink:light-dark(#0d1b30,#eaf2ff);--muted:light-dark(#4a5a72,#a9bdd9);--rule:light-dark(#d5e0ee,#25426f);--panel:light-dark(#f2f7fe,#0e2a57);--sky:light-dark(#1c6dd0,#16529c);--below:light-dark(#dde9f9,#133a6c);--sf:light-dark(#e2480b,#ff5b1f);--bad:#dc3c3d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Saira,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin-inline:auto}
+h1,h2,h3{margin:0;line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+p{margin:0}
+a{color:inherit;text-underline-offset:3px}
+.top{background:var(--sky);color:#fff;padding-top:16px;padding-bottom:clamp(20px,3vw,32px)}
+.nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;margin-bottom:clamp(18px,3vw,30px)}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;text-decoration:none}
+.mark{width:32px;height:32px;flex:none}
+.nav nav{display:flex;gap:4px}
+.nav nav a{text-decoration:none;font-weight:500;padding:8px 12px;border-radius:8px;min-height:40px;display:flex;align-items:center}
+.nav nav a[aria-current]{background:rgb(255 255 255 / .18)}
+.pill{margin-left:auto;font-size:14px;font-weight:500;border:1px solid rgb(255 255 255 / .5);border-radius:999px;padding:4px 12px}
+.hero{display:grid;gap:18px 48px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,520px);align-items:end}}
+h1{font-size:clamp(28px,3.4vw,42px);font-weight:700}
+.lede{font-size:17px;margin-top:10px;max-width:60ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px 20px;margin:0}
+.figs div{border-top:1px solid rgb(255 255 255 / .45);padding-top:8px}
+.figs dt{font-size:14px}
+.figs dd{margin:0;font-size:clamp(22px,2.2vw,28px);font-weight:700;line-height:1.15;white-space:nowrap;font-variant-numeric:tabular-nums}
+.figs small{display:block;font-size:14px;font-weight:500}
+.layout{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){.layout{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}}
+.card{border:1px solid var(--rule);border-radius:14px;padding:18px 20px}
+.card h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+.head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--sky)}
+button:focus-visible{outline:2px solid var(--sf);outline-offset:2px}
+button.go{background:var(--sf);border-color:var(--sf);color:#fff}
+.opts{display:flex;flex-wrap:wrap;border:1px solid var(--rule);border-radius:10px;padding:3px;gap:3px;background:var(--panel);width:max-content;max-width:100%}
+.opts label{position:relative}
+.opts input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.opts span{display:flex;align-items:center;justify-content:center;min-height:38px;padding:0 12px;border-radius:7px;font-weight:500;font-size:15px;white-space:nowrap}
+.opts label:hover span{background:var(--below)}
+.opts input:checked+span{background:var(--sky);color:#fff}
+.opts input:focus-visible+span{outline:2px solid var(--sf);outline-offset:1px}
+.fig{position:relative;height:clamp(300px,46vh,440px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font:13px Saira,system-ui,sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg text.ink{fill:var(--ink);font-weight:500}
+.bar{height:6px;border-radius:3px;background:var(--panel);margin-top:12px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--sky);width:0}
+.side{display:grid;gap:18px;align-content:start}
+.side section{display:grid;gap:6px}
+.alt{display:flex;height:30px;border-radius:6px;overflow:hidden;background:var(--panel)}
+.alt .fl{background:var(--below);border-right:2px solid var(--ink)}
+.alt .cu{background:var(--sf)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.kv b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:14px;color:var(--muted)}
+.feed ol{list-style:none;margin:10px 0 0;padding:0;max-height:420px;overflow:auto}
+.feed li{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:4px 12px;padding:9px 0;border-top:1px solid var(--rule);font-size:15px}
+.feed time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.feed li.k-close b,.feed li.k-floor b{color:var(--sf)}
+.setup{display:grid;gap:14px;align-content:start}
+fieldset{border:0;padding:0;margin:0}
+legend,.lab{font-size:14px;color:var(--muted);padding:0;margin-bottom:6px}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:baseline}
+.sl label{font-weight:500}
+.sl output{font-weight:700;white-space:nowrap}
+.sl input{grid-column:1/-1}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px;background:transparent;margin:0;cursor:pointer;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--sf) var(--p),var(--rule) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--bg);border:3px solid var(--sf);margin-top:-9px}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--rule)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--sf)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--bg);border:3px solid var(--sf)}
+input[type=range]:focus-visible{outline:2px solid var(--sky);outline-offset:2px;border-radius:6px}
+.sw{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer;font-weight:500}
+.sw input{appearance:none;-webkit-appearance:none;width:44px;height:26px;border-radius:13px;background:var(--rule);position:relative;flex:none;margin:0;cursor:pointer}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw input:checked{background:var(--sf)}
+.sw input:checked::after{transform:translateX(18px)}
+.status{color:var(--muted);padding:8px 0}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
+@media(max-width:600px){.feed li{grid-template-columns:minmax(0,1fr)}.opts span{padding:0 10px;font-size:14px}.pill{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div class="wrap nav">
+    <a class="brand" href="./"><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18a16 13 0 0 1 32 0z" fill="#ff5b1f"/><path d="M14 18a6 13 0 0 1 12 0z" fill="#ff8c62"/><path d="M4 18 20 33M14 18l6 15M26 18l-6 15M36 18 20 33" stroke="#fff" stroke-width="1.3" fill="none"/><path d="M2 37h36" stroke="#fff" stroke-width="2.2"/></svg>Skyfloor</a>
+    <nav aria-label="Pages"><a href="./">Simulator</a><a href="app.html" aria-current="page">App</a></nav>
+    <span class="pill">Demo on replayed prices, no real funds</span>
+  </div>
+  <div class="wrap hero">
+    <div>
+      <h1 id="title">Loading the replay</h1>
+      <p class="lede" id="sub">This is the Skyfloor app running a plan on real Hyperliquid prices from the last 30 days, sped up. It goes live with Elysium's HyperCore upgrade.</p>
+    </div>
+    <dl class="figs" id="figs"></dl>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap layout">
+    <section class="card" aria-label="Replay">
+      <div class="head">
+        <h2 id="clock">Starting</h2>
+        <div class="ctl">
+          <button type="button" id="play" class="go">Pause</button>
+          <div class="opts" id="o-speed" role="radiogroup" aria-label="Replay speed"></div>
+          <button type="button" id="restart">Restart</button>
+        </div>
+      </div>
+      <div class="fig"><svg id="chart" role="img" aria-label="The last three days of the replay: price, account value and the floor"></svg></div>
+      <p class="note">Filled dots: Skyfloor added to the position. Open dots: it trimmed.</p>
+      <div class="bar" aria-hidden="true"><span id="prog"></span></div>
+      <p class="status" id="status" role="status"></p>
+    </section>
+
+    <aside class="card side" aria-label="Plan instruments">
+      <section>
+        <h2>Altitude</h2>
+        <div class="alt" id="alt" role="img"><span class="fl"></span><span class="cu"></span></div>
+        <p class="note" id="altNote"></p>
+      </section>
+      <section>
+        <h2>Next moves</h2>
+        <div class="kv"><span id="downLabel">Trims if the price falls to</span><b id="down"></b></div>
+        <div class="kv"><span id="upLabel">Adds if it rises to</span><b id="up"></b></div>
+      </section>
+      <section>
+        <h2>Position</h2>
+        <div class="kv"><span id="posLabel">Long</span><b id="pos"></b></div>
+        <div class="kv"><span>Worth</span><b id="worth"></b></div>
+      </section>
+      <section>
+        <h2>Paid so far</h2>
+        <div class="kv"><span>Fees and slippage</span><b id="costs"></b></div>
+        <div class="kv"><span>Skyfloor fee</span><b id="fees"></b></div>
+        <div class="kv"><span>Funding</span><b id="funding"></b></div>
+      </section>
+    </aside>
+
+    <section class="card feed" aria-label="Activity">
+      <h2>Activity</h2>
+      <ol id="feed"></ol>
+    </section>
+
+    <form class="card setup" id="setup" onsubmit="return false" aria-label="Plan">
+      <h2>Plan</h2>
+      <fieldset><legend>Market</legend><div class="opts" id="o-coin"></div></fieldset>
+      <fieldset><legend>Position</legend><div class="opts" id="o-dir"></div></fieldset>
+      <fieldset><legend>Setup</legend><div class="opts" id="o-preset"></div></fieldset>
+      <div class="sl"><label for="maxLoss">Most you can lose</label><output for="maxLoss" id="v-maxLoss"></output><input type="range" id="maxLoss" min="5" max="60" step="1"></div>
+      <div class="sl"><label for="startLev">Leverage at the start</label><output for="startLev" id="v-startLev"></output><input type="range" id="startLev" min="0.5" max="5" step="0.1"></div>
+      <div class="sl"><label for="cap">Most leverage after gains</label><output for="cap" id="v-cap"></output><input type="range" id="cap" min="1" max="10" step="0.5"></div>
+      <label class="sw"><input type="checkbox" id="lock"><span>Lock in gains</span></label>
+      <button type="button" id="apply" class="go">Restart with this plan</button>
+      <p class="note">Changes apply when the replay restarts. To compare setups over whole months, use the <a href="./">simulator</a>.</p>
+    </form>
+  </div>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p id="source">Prices and hourly funding from Hyperliquid's public API.</p>
+    <p>Code, contracts and tests: <a href="https://github.com/SkyfloorElysium/skyfloor">github.com/SkyfloorElysium/skyfloor</a></p>
+  </div>
+</footer>
+
+<script src="sim.js"></script>
+<script>
+{
+const S = window.Skyfloor;
+const $ = (q) => document.querySelector(q);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const COINS = ["HYPE", "BTC", "ETH", "SOL"];
+const SPEEDS = [[1, "1 h/s"], [6, "6 h/s"], [24, "1 day/s"]];
+const DEF = Object.assign({ coin: "HYPE", dir: 1, lock: false, speed: 6 }, S.PRESETS.balanced);
+const st = Object.assign({}, DEF);
+try {
+  const saved = JSON.parse(localStorage.getItem("skyfloor-app") || "null");
+  if (saved && typeof saved === "object") {
+    if (COINS.includes(saved.coin)) st.coin = saved.coin;
+    if (saved.dir === 1 || saved.dir === -1) st.dir = saved.dir;
+    if (typeof saved.lock === "boolean") st.lock = saved.lock;
+    if (SPEEDS.some(([v]) => v === saved.speed)) st.speed = saved.speed;
+    for (const [k, lo, hi] of [["maxLoss", 0.05, 0.6], ["startLev", 0.5, 5], ["cap", 1, 10]]) if (typeof saved[k] === "number" && saved[k] >= lo && saved[k] <= hi) st[k] = saved[k];
+  }
+} catch (e) { /* storage unavailable */ }
+const save = () => { try { localStorage.setItem("skyfloor-app", JSON.stringify(st)); } catch (e) { /* ignore */ } };
+
+const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const nf2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (x) => (x <= -0.005 ? "−$" : "$") + (Math.abs(x) >= 100 ? nf0 : nf2).format(Math.abs(x));
+const signed = (x) => (x >= 0.005 ? "+$" : x <= -0.005 ? "−$" : "$") + (Math.abs(x) >= 100 ? nf0 : nf2).format(Math.abs(x));
+const pct = (x, d = 1) => (x >= 0.0005 ? "+" : x <= -0.0005 ? "−" : "") + (Math.abs(x) * 100).toFixed(d) + "%";
+const pc = (x) => +(x * 100).toFixed(0) + "%";
+const lv = (x) => +x.toFixed(1) + "×";
+const px = (x) => "$" + (x >= 1000 ? nf0.format(x) : x >= 10 ? x.toFixed(2) : x.toFixed(4));
+const qty = (x) => { const a = Math.abs(x); return a >= 100 ? nf0.format(a) : a >= 1 ? a.toFixed(2) : a.toPrecision(3); };
+const when = (t) => new Date(t * 60000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
+
+// Plan controls
+const seg = (el, name, items, cur) => { $(el).innerHTML = items.map(([v, label]) => `<label><input type="radio" name="${name}" value="${esc(v)}" id="${name}-${esc(v)}"${String(v) === String(cur) ? " checked" : ""}><span>${esc(label)}</span></label>`).join(""); };
+const presetOf = () => Object.keys(S.PRESETS).find((k) => { const p = S.PRESETS[k]; return Math.abs(p.maxLoss - st.maxLoss) < 1e-9 && Math.abs(p.startLev - st.startLev) < 1e-9 && Math.abs(p.cap - st.cap) < 1e-9; }) || "";
+const SL = { maxLoss: [(v) => v / 100, (x) => Math.round(x * 100), (x) => pc(x) + " (" + money(x * 1000) + ")"], startLev: [(v) => v, (x) => x, lv], cap: [(v) => v, (x) => x, lv] };
+function paintSetup() {
+  seg("#o-coin", "coin", COINS.map((c) => [c, c]), st.coin);
+  seg("#o-dir", "dir", [[1, "Long"], [-1, "Short"]], st.dir);
+  seg("#o-preset", "preset", [["careful", "Careful"], ["balanced", "Balanced"], ["bold", "Bold"]], presetOf());
+  seg("#o-speed", "speed", SPEEDS, st.speed);
+  sliders();
+}
+function sliders() {
+  for (const k in SL) {
+    const el = $("#" + k), v = SL[k][1](st[k]);
+    el.value = v;
+    el.style.setProperty("--p", ((v - el.min) / (el.max - el.min)) * 100 + "%");
+    $("#v-" + k).textContent = SL[k][2](st[k]);
+  }
+  $("#lock").checked = st.lock;
+}
+$("#setup").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.name === "coin") st.coin = t.value;
+  if (t.name === "dir") st.dir = +t.value;
+  if (t.name === "preset") { Object.assign(st, S.PRESETS[t.value]); sliders(); }
+  if (t.id === "lock") st.lock = t.checked;
+  save();
+});
+$("#setup").addEventListener("input", (e) => {
+  const k = e.target.id;
+  if (!SL[k]) return;
+  st[k] = SL[k][0](+e.target.value);
+  if (k === "startLev" && st.cap < st.startLev) st.cap = Math.min(10, Math.ceil(st.startLev * 2) / 2);
+  if (k === "cap" && st.startLev > st.cap) st.startLev = st.cap;
+  sliders();
+  const p = presetOf();
+  for (const r of document.querySelectorAll('input[name="preset"]')) r.checked = r.value === p;
+  save();
+});
+$("#o-speed").addEventListener("change", (e) => { st.speed = +e.target.value; save(); });
+$("#apply").addEventListener("click", () => { start(); $("#title").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("#restart").addEventListener("click", () => start());
+$("#play").addEventListener("click", () => {
+  if (!R) return;
+  if (R.engine.done()) { start(); return; }
+  R.playing = !R.playing;
+  $("#play").textContent = R.playing ? "Pause" : "Play";
+  if (R.playing) { R.last = performance.now(); loop(); }
+});
+
+// Data
+let manifest = null;
+const files = new Map();
+async function getJSON(name) {
+  if (files.has(name)) return files.get(name);
+  const res = await fetch("data/" + name);
+  if (!res.ok) throw new Error(`${name} answered HTTP ${res.status}`);
+  const json = await res.json();
+  files.set(name, json);
+  return json;
+}
+
+// Replay
+let R = null, runId = 0;
+async function start() {
+  const my = ++runId;
+  $("#status").textContent = `Loading ${st.coin} prices`;
+  try {
+    if (!manifest) manifest = await getJSON("manifest.json");
+    const [set, fund] = await Promise.all([getJSON(`${st.coin}-15m.json`), getJSON(`${st.coin}-funding.json`)]);
+    if (my !== runId) return;
+    const part = S.lastDays(set, 30), path = S.buildPath(part, fund.funding);
+    const setup = { dir: st.dir, maxLoss: st.maxLoss, startLev: st.startLev, cap: st.cap, lock: st.lock };
+    const opt = { mmr: 1 / (2 * (manifest.maxLeverage[st.coin] || 10)) };
+    const engine = S.live(path, setup, opt);
+    R = { engine, path, set: part, coin: st.coin, dir: st.dir, setup, playing: true, t: 0, last: performance.now(), eq: [], fl: [], pr: [], marks: [], feed: [], next: null, drawn: 0 };
+    $("#feed").innerHTML = "";
+    $("#status").textContent = "";
+    $("#play").textContent = "Pause";
+    const side = st.dir > 0 ? "long" : "short";
+    $("#title").textContent = `${st.coin} ${side}, never below ${money((1 - st.maxLoss) * 1000)}`;
+    $("#sub").textContent = `The Skyfloor app running a plan on ${st.coin}'s real Hyperliquid prices from ${when(part.candles[0][0]).split(",")[0]} to ${when(path.times[path.times.length - 1]).split(",")[0]}, sped up. Starts at ${lv(st.startLev)}, allowed up to ${lv(st.cap)} after gains${st.lock ? ", with gains locked in" : ""}. It goes live with Elysium's HyperCore upgrade.`;
+    $("#source").textContent = `Prices (15-minute candles) and hourly funding from Hyperliquid's public API. Data fetched ${manifest.generatedAt.slice(0, 10)}.`;
+    step(0);
+    loop();
+  } catch (e) {
+    if (my === runId) $("#status").textContent = `Couldn't load the price data (${e.message}). Reload the page to try again.`;
+  }
+}
+
+// Advance the replay to `minutes` of simulated time since the start.
+function step(minutes) {
+  const { engine, path } = R, K = path.times.length;
+  const k = Math.min(K, Math.floor(minutes / path.minutes) + 1);
+  while (!engine.done() && engine.state.k < k) {
+    const need = path.closeIdx[engine.state.k] - engine.state.i + 1;
+    for (const ev of engine.advance(Math.max(1, need))) record(ev);
+    const s = engine.state, kk = s.k - 1;
+    if (kk >= 0 && R.eq.length <= kk) { R.eq.push(s.E); R.fl.push(s.F); R.pr.push(s.P); }
+  }
+}
+
+function record(ev) {
+  const s = R.engine.state, coin = R.coin, t = R.path.times[Math.min(ev.k, R.path.times.length - 1)] - R.path.minutes;
+  const buy = ev.qty > 0, verb = buy ? "bought" : "sold";
+  let head, text;
+  const levOf = (x) => lv(Math.abs(x) / Math.max(1e-9, s.E));
+  if (ev.kind === "open") { head = "Opened"; text = `${verb} ${qty(ev.qty)} ${coin} at ${px(ev.price)}, a ${money(ev.notional)} position at ${levOf(ev.after)}.`; }
+  else if (ev.kind === "trim") { head = "Trimmed"; text = `${verb} ${qty(ev.qty)} ${coin} at ${px(ev.price)}. Leverage ${levOf(ev.before)} to ${levOf(ev.after)}.`; }
+  else if (ev.kind === "add") { head = "Added"; text = `${verb} ${qty(ev.qty)} ${coin} at ${px(ev.price)}. Leverage ${levOf(ev.before)} to ${levOf(ev.after)}.`; }
+  else if (ev.kind === "close") { head = "Landed on the floor"; text = `${verb} the last ${qty(ev.qty)} ${coin} at ${px(ev.price)}. The account keeps ${money(s.E)} and the plan stops.`; }
+  else { head = "Floor raised"; text = `to ${money(ev.after)} after a new high.`; }
+  if (ev.kind !== "floor") R.marks.push({ k: ev.k, buy });
+  R.next = null;
+  const li = document.createElement("li");
+  li.className = "k-" + ev.kind;
+  li.innerHTML = `<time>${esc(when(t))}</time><span><b>${esc(head)}</b>: ${esc(text)}</span>`;
+  $("#feed").prepend(li);
+  while ($("#feed").children.length > 200) $("#feed").lastChild.remove();
+}
+
+function loop() {
+  if (!R || !R.playing) return;
+  const now = performance.now(), dt = Math.min(0.25, (now - R.last) / 1000);
+  R.last = now;
+  R.t += dt * st.speed * 60;
+  step(R.t);
+  paint();
+  if (R.engine.done()) {
+    R.playing = false;
+    $("#play").textContent = "Replay again";
+    const s = R.engine.state;
+    $("#status").textContent = `Replay finished: the account ended at ${money(s.E)} (${pct(s.E / 1000 - 1)}), lowest ${money(s.low)}, floor ${money(s.F)}.`;
+    return;
+  }
+  requestAnimationFrame(loop);
+}
+
+function paint() {
+  const s = R.engine.state, E = s.E, F = s.F, cush = Math.max(0, E - F), expo = Math.abs(s.q) * s.P, lev = E > 0 ? expo / E : 0;
+  const K = R.path.times.length, k = Math.max(0, Math.min(K - 1, s.k - 1));
+  $("#clock").textContent = when(R.path.times[k]) + " UTC";
+  $("#prog").style.width = (s.k / K) * 100 + "%";
+  const figs = [["Account value", money(E), pct(E / 1000 - 1)], ["Floor", money(F), st.lock ? "rises with highs" : "fixed"], ["Cushion", money(cush), E > 0 ? pc(cush / E) + " of the account" : ""], ["Leverage", lv(lev), "cap " + lv(R.setup.cap)]];
+  $("#figs").innerHTML = figs.map(([a, b, c]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}<small>${esc(c)}</small></dd></div>`).join("");
+  const scale = Math.max(E, F) * 1.05 || 1;
+  $("#alt .fl").style.width = (F / scale) * 100 + "%";
+  $("#alt .cu").style.width = (cush / scale) * 100 + "%";
+  $("#alt").setAttribute("aria-label", `Account ${money(E)}: floor ${money(F)} and cushion ${money(cush)}`);
+  $("#altNote").textContent = s.q === 0 && s.i > 1 ? "Out of the market: the cushion is used up." : `${money(cush)} of cushion above the ${money(F)} floor.`;
+  $("#posLabel").textContent = s.q === 0 ? "No position" : (s.q > 0 ? "Long" : "Short") + " " + R.coin;
+  $("#pos").textContent = s.q === 0 ? "" : qty(s.q);
+  $("#worth").textContent = money(expo);
+  $("#costs").textContent = money(s.costs);
+  $("#fees").textContent = money(s.fees);
+  $("#funding").textContent = signed(-s.funding);
+  if (!R.next) R.next = s.q === 0 ? { down: null, up: null } : R.engine.triggers();
+  const dn = R.next.down, up = R.next.up, longPos = s.q > 0;
+  $("#downLabel").textContent = s.q === 0 ? "Nothing left to trim" : `${longPos ? "Trims" : "Adds"} if ${R.coin} falls to`;
+  $("#down").textContent = dn ? `${px(dn)} (${pct(dn / s.P - 1)})` : "";
+  const upAct = up && R.setup.lock && longPos ? "Raises the floor or adds" : longPos ? "Adds" : "Trims";
+  $("#upLabel").textContent = s.q === 0 ? "" : `${upAct} if it rises to`;
+  $("#up").textContent = up ? `${px(up)} (${pct(up / s.P - 1)})` : "";
+  const now = performance.now();
+  if (now - R.drawn > 90 || R.engine.done()) { R.drawn = now; draw(); }
+}
+
+function draw() {
+  const svg = $("#chart"), W = svg.clientWidth, H = svg.clientHeight;
+  if (!R || !W || !H) return;
+  const n = R.eq.length, narrow = W < 520, span = (3 * 1440) / R.path.minutes; // three days of candles
+  const L = narrow ? 44 : 58, Rm = 16, T = 22, B = 26, G = 26, hp = Math.round((H - T - B - G) * 0.22), he = H - T - B - G - hp;
+  const yp = T, ye = T + hp + G;
+  const k1 = Math.max(n - 1, span), k0 = k1 - span; // visible candles [k0, k1]
+  const x = (k) => L + ((k - k0) / span) * (W - L - Rm);
+  const from = Math.max(0, Math.floor(k0));
+  let plo = Infinity, phi = -Infinity, lo = Infinity, hi = -Infinity;
+  for (let i = from; i < n; i++) {
+    if (R.pr[i] < plo) plo = R.pr[i]; if (R.pr[i] > phi) phi = R.pr[i];
+    lo = Math.min(lo, R.eq[i], R.fl[i]); hi = Math.max(hi, R.eq[i]);
+  }
+  if (!(hi > lo)) { lo = (1 - R.setup.maxLoss) * 1000; hi = 1000; }
+  if (!(phi > plo)) { phi = plo * 1.01 || 1; plo = plo * 0.99 || 0; }
+  const pad = (hi - lo) * 0.15 + 5, a = Math.max(0, lo - pad), b = hi + pad;
+  const Yp = (v) => yp + hp - ((v - plo) / (phi - plo)) * hp;
+  const Ye = (v) => ye + he - ((v - a) / (b - a)) * he;
+  const pts = (arr, Y) => { let d = ""; for (let i = from; i < n; i++) d += (d ? "L" : "M") + x(i).toFixed(1) + " " + Y(arr[i]).toFixed(1); return d; };
+  let o = "";
+  const step = [10, 25, 50, 100, 250, 500, 1000].find((s) => (b - a) / s <= 4) || 2000;
+  for (let v = Math.ceil(a / step) * step; v <= b; v += step) o += `<line x1="${L}" x2="${W - Rm}" y1="${Ye(v)}" y2="${Ye(v)}" stroke="var(--rule)"/><text x="${L - 8}" y="${Ye(v) + 4}" text-anchor="end">${esc("$" + nf0.format(v))}</text>`;
+  const t0 = R.path.times[0] - R.path.minutes, every = narrow ? 1440 : 720, tA = t0 + k0 * R.path.minutes, tB = t0 + k1 * R.path.minutes;
+  for (let t = Math.ceil(tA / every) * every; t <= tB; t += every) {
+    const k = (t - t0) / R.path.minutes, d = new Date(t * 60000);
+    const label = d.getUTCHours() === 0 ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "12:00";
+    o += `<line x1="${x(k)}" x2="${x(k)}" y1="${yp}" y2="${ye + he}" stroke="var(--rule)" stroke-dasharray="2 4"/><text x="${x(k)}" y="${H - 6}" text-anchor="middle">${esc(label)}</text>`;
+  }
+  o += `<text x="${L}" y="${yp - 8}" class="ink">${esc(R.coin)} price</text><text x="${L}" y="${ye - 9}" class="ink">Account value</text>`;
+  if (n > 0) {
+    o += `<text x="${L - 8}" y="${yp + 10}" text-anchor="end">${esc(px(phi))}</text><text x="${L - 8}" y="${yp + hp}" text-anchor="end">${esc(px(plo))}</text>`;
+    o += `<path d="${pts(R.pr, Yp)}" fill="none" stroke="var(--ink)" stroke-width="1.25" opacity=".75"/>`;
+    const fd = pts(R.fl, Ye);
+    o += `<path d="${fd}L${x(n - 1)} ${ye + he}L${x(from)} ${ye + he}Z" fill="var(--below)"/><path d="${fd}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+    o += `<path d="${pts(R.eq, Ye)}" fill="none" stroke="var(--sf)" stroke-width="2.5" stroke-linejoin="round"/>`;
+    for (const m of R.marks) if (m.k >= from && m.k < n) o += `<circle cx="${x(m.k)}" cy="${Ye(R.eq[m.k])}" r="3" fill="${m.buy === (R.dir > 0) ? "var(--ink)" : "var(--bg)"}" stroke="var(--ink)" stroke-width="1.5"/>`;
+    const cx = x(n - 1), cy = Ye(R.eq[n - 1]);
+    o += `<g transform="translate(${cx} ${cy})"><path d="M-12 -16a12 10 0 0 1 24 0z" fill="var(--sf)"/><path d="M-12 -16 0 -3M12 -16 0 -3" stroke="var(--ink)" stroke-width="1"/><circle r="4" fill="var(--sf)" stroke="var(--bg)" stroke-width="2"/></g>`;
+    o += `<circle cx="${cx}" cy="${Yp(R.pr[n - 1])}" r="3" fill="var(--ink)"/>`;
+    o += `<text x="${W - Rm}" y="${ye + he - 8}" text-anchor="end" class="ink">floor ${esc(money(R.fl[n - 1]))}</text>`;
+  }
+  svg.innerHTML = o;
+}
+
+const ro = new ResizeObserver(() => { if (R) draw(); });
+ro.observe($("#chart"));
+paintSetup();
+start();
+}
+</script>
+</body>
+</html>

@@ -35,6 +35,8 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 - `site/data/` holds candles and funding rates fetched by `tools/fetch-hl.mjs` (the Price data workflow).
 - `test/` runs with `npm test` on Node 22, with no dependencies.
 
+`site/app.html` is the Skyfloor app as it will look, running in demo mode: it replays the last 30 days of real prices through the same rule, step by step, with the live floor, cushion, leverage, the next trigger prices and every trade in an activity feed.
+
 To run it locally: `npm run data`, then serve `site/` with any static server, for example `python3 -m http.server -d site`.
 
 None of this is financial advice.

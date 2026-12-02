@@ -227,6 +227,57 @@
     return k;
   }
 
+  // A Skyfloor plan played forward step by step, for the app's live view. Same rule and costs as
+  // run(..., react "move"); advance(n) processes up to n path points and returns what happened:
+  // { i, k, kind: "open" | "trim" | "add" | "close" | "floor", qty, price, notional, before, after }.
+  function live(path, setup, opt) {
+    const o = Object.assign({}, DEFAULTS, opt);
+    const dir = setup.dir < 0 ? -1 : 1;
+    const plan = { maxLoss: setup.maxLoss, startLev: setup.startLev, cap: Math.max(setup.cap, setup.startLev), lock: !!setup.lock, band: setup.band == null ? o.band : setup.band };
+    const p = path.price, fl = path.flags, fr = path.fund, N = p.length;
+    const s = { i: 0, k: 0, E: o.start, q: 0, P: p[0], F: (1 - plan.maxLoss) * o.start, top: o.start, low: o.start, trades: 0, costs: 0, fees: 0, funding: 0, plan, dir };
+
+    function advance(n) {
+      const out = [];
+      for (let c = 0; c < n && s.i < N; c++, s.i++) {
+        const x = p[s.i];
+        if (s.q !== 0) s.E += s.q * (x - s.P);
+        s.P = x;
+        if (s.q !== 0 && (fl[s.i] & HOUR)) { const f = s.q * x * fr[s.i]; s.E -= f; s.funding += f; }
+        const cur = dir * s.q * x, d = decide(s.E, s.F, s.top, cur, plan, o.minOrder);
+        if (d.F !== s.F) out.push({ i: s.i, k: s.k, kind: "floor", before: s.F, after: d.F, price: x });
+        s.F = d.F; s.top = d.top;
+        if (d.trade) {
+          const qNew = (dir * d.target) / x, n2 = Math.abs(qNew - s.q) * x, c1 = n2 * o.cost, f1 = n2 * o.fee;
+          const kind = s.i === 0 ? "open" : d.target === 0 ? "close" : d.target < cur ? "trim" : "add";
+          out.push({ i: s.i, k: s.k, kind, qty: qNew - s.q, price: x, notional: n2, before: cur, after: d.target });
+          s.E -= c1 + f1; s.costs += c1; s.fees += f1; s.trades++; s.q = qNew;
+        }
+        if (s.E < s.low) s.low = s.E;
+        if (fl[s.i] & CLOSE) s.k++;
+      }
+      return out;
+    }
+
+    // Prices at which the rule would next act, holding the position as it is: { down, up } (null if none within 50%).
+    function triggers() {
+      const acts = (px) => {
+        const E = s.E + s.q * (px - s.P), d = decide(E, s.F, s.top, dir * s.q * px, plan, o.minOrder);
+        return d.trade || d.F !== s.F;
+      };
+      const find = (sign) => {
+        let ok = s.P, bad = null;
+        for (let j = 1; j <= 1000; j++) { const px = s.P * (1 + sign * 0.0005 * j); if (acts(px)) { bad = px; break; } ok = px; }
+        if (bad === null) return null;
+        for (let j = 0; j < 40; j++) { const mid = (ok + bad) / 2; if (acts(mid)) bad = mid; else ok = mid; }
+        return bad;
+      };
+      return { down: find(-1), up: find(1) };
+    }
+
+    return { state: s, advance, triggers, done: () => s.i >= N, length: N };
+  }
+
   // Block bootstrap. blocksOf cuts a path into whole blocks of `blockMinutes` (each ends on a candle
   // close whose time is a multiple of it); reshuffle draws as many blocks at random, with replacement,
   // and strings their moves, hour and day ends and funding into a new path from the same start price.
@@ -305,5 +356,5 @@
     return Math.sqrt(Math.max(0, v) * (1440 / set.minutes));
   }
 
-  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, blocksOf, reshuffle, rng, outcome, dailyVol };
+  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, live, blocksOf, reshuffle, rng, outcome, dailyVol };
 });
