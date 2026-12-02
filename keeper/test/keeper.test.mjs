@@ -72,7 +72,7 @@ test("the keeper finds open plans and rebalances only when one is due", { skip }
   assert.equal(await size(), wad(50));
 
   const messages = [];
-  const keeper = createKeeper({ publicClient, walletClient: wallet(keeperAccount), address: sky.address, log: (m) => messages.push(m) });
+  const keeper = createKeeper({ publicClient, walletClient: wallet(keeperAccount), address: sky.address, protectTip: 2_000_000_000n, log: (m) => messages.push(m) });
   assert.deepEqual(await keeper.tick(), [], "nothing to do right after opening");
   assert.ok(keeper.accounts.has(user.address));
 
@@ -80,6 +80,9 @@ test("the keeper finds open plans and rebalances only when one is due", { skip }
   await send(deployer, venue.address, venue.abi, "setMark", [ASSET, wad(38)]); // -5%
   const sent = await keeper.tick();
   assert.equal(sent.length, 1);
+  assert.equal(sent[0].cutsRisk, true, "a drop calls for a trim");
+  const tx = await publicClient.getTransaction({ hash: sent[0].hash });
+  assert.equal(tx.maxPriorityFeePerGas, 2_000_000_000n, "trims pay the protective tip");
   await publicClient.waitForTransactionReceipt({ hash: sent[0].hash });
   const exposure = Number(await size()) / 1e18 * 38;
   assert.ok(Math.abs(exposure - 1200) < 1e-6, `exposure ${exposure}`);

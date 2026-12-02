@@ -10,6 +10,8 @@ export function createKeeper({
   fromBlock = 0n,
   logRange = 10_000n, // blocks per event query
   txTimeoutMs = 10_000, // stop waiting for a rebalance that never confirms
+  tip, // priority fee (wei) for ordinary rebalances; unset lets the client choose
+  protectTip, // priority fee (wei) for rebalances that cut risk; Elysium orders blocks by priority fee
   log = () => {},
 }) {
   const accounts = new Set();
@@ -58,11 +60,20 @@ export function createKeeper({
     for (let i = 0; i < list.length; i++) {
       if (!checks[i] || !checks[i][0]) continue;
       const account = list[i];
+      const [, , exposure, target] = checks[i];
+      const cutsRisk = target < (exposure < 0n ? -exposure : exposure);
+      const fee = cutsRisk ? protectTip ?? tip : tip;
       try {
-        const hash = await walletClient.writeContract({ address, abi: skyfloorAbi, functionName: "rebalance", args: [account] });
+        const hash = await walletClient.writeContract({
+          address,
+          abi: skyfloorAbi,
+          functionName: "rebalance",
+          args: [account],
+          ...(fee === undefined ? {} : { maxPriorityFeePerGas: fee }),
+        });
         inFlight.set(account, { hash, since: Date.now() });
-        sent.push({ account, hash });
-        log("rebalance sent", { account, hash });
+        sent.push({ account, hash, cutsRisk });
+        log("rebalance sent", { account, hash, cutsRisk });
       } catch (e) {
         log("rebalance skipped", { account, error: e.shortMessage || e.message });
       }

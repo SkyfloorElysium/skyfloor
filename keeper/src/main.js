@@ -6,7 +6,9 @@
 //   FROM_BLOCK        the block the contract was deployed in (default 0)
 //   CHAIN_ID          default 99901 (Elysium)
 //   INTERVAL_MS       time between rounds, default 200
-import { createPublicClient, createWalletClient, defineChain, getAddress, http } from "viem";
+//   TIP_GWEI          priority fee for rebalances (default: let the node suggest one)
+//   PROTECT_TIP_GWEI  priority fee for rebalances that cut risk, so they land first in a busy block
+import { createPublicClient, createWalletClient, defineChain, getAddress, http, parseGwei } from "viem";
 import { nonceManager, privateKeyToAccount } from "viem/accounts";
 import { createKeeper } from "./keeper.js";
 
@@ -35,6 +37,8 @@ const keeper = createKeeper({
   walletClient: createWalletClient({ chain, transport, account }),
   address: getAddress(need("SKYFLOOR_ADDRESS")),
   fromBlock: BigInt(process.env.FROM_BLOCK || 0),
+  tip: process.env.TIP_GWEI ? parseGwei(process.env.TIP_GWEI) : undefined,
+  protectTip: process.env.PROTECT_TIP_GWEI ? parseGwei(process.env.PROTECT_TIP_GWEI) : undefined,
   log: (msg, data) => console.log(new Date().toISOString(), msg, JSON.stringify(data)),
 });
 
