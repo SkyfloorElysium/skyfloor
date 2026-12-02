@@ -70,6 +70,17 @@ contract Handler is Test {
         _track();
     }
 
+    /// The owner starts the plan again from today's account value, which may lower the floor.
+    function ownerReset(uint256 seed) external {
+        _move(seed);
+        _settleAll();
+        vm.prank(USER);
+        try sky.reset(SkyfloorMath.Plan({maxLoss: 0.25e18, startLev: 2e18, cap: 3e18, band: 0.2e18, lock: true})) {
+            maxFloor = sky.positionOf(USER).floor; // a reset sets a new baseline
+        } catch {}
+        _track();
+    }
+
     /// The lane delivers the result of an order it already answered once more.
     function repeatResult() external {
         if (lastSettled == 0) return;
@@ -122,7 +133,7 @@ contract InvariantsTest is Test {
         targetContract(address(h));
     }
 
-    /// Lock in gains only ever lifts the floor.
+    /// Lock in gains only ever lifts the floor; only the owner's reset can set it lower.
     function invariant_TheFloorNeverFalls() public view {
         assertEq(sky.positionOf(address(0xA11CE)).floor, h.maxFloor());
     }

@@ -76,11 +76,20 @@ async def main():
             await expect(page.locator("#down")).to_contain_text("$")
             if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-plan.png"), full_page=True)
 
+            node("mark", os.path.join(www, "deployments.json"), "38")  # a reading from after the trim
+            await page.click("#changeBtn")
+            await page.click("label:has(#preset-bold)")
+            await expect(page.locator("#planNote")).to_contain_text("Restarting sets the floor 35% below")
+            await page.click("#open")
+            await expect(page.locator("#title")).to_have_text("HYPE long, never below $585", timeout=10000)
+            await expect(page.locator("#feed")).to_contain_text("Plan restarted")
+            await expect(page.locator("#pos")).to_contain_text("71.05 at $38.00", timeout=10000)
+
             await page.click("#flatten")
             await expect(page.locator("#openCard")).to_be_visible(timeout=10000)
             await expect(page.locator("#title")).to_have_text("Open a Skyfloor plan")
             assert not errors, errors
-            print("e2e: connect, allow, fund, open, trim, stop: all passed")
+            print("e2e: connect, allow, fund, open, trim, restart, stop: all passed")
             await b.close()
     finally:
         web.terminate()

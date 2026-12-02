@@ -28,7 +28,7 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 4. It applies the rule, stores the floor and the recorded high, and sends one immediate-or-cancel limit order. Orders that shrink the position are reduce-only and may fill further from the mark than orders that grow it.
 5. The venue reports the result through `onOrderResult`. Until then, or until `orderTimeout` passes, no second order goes out for that account. Results are idempotent: a repeated or unknown one is ignored, as Kinetiq recommends for the lane's callbacks.
 
-`open` sends the first order. `close(flatten)` stops the plan and, with `flatten`, sends a reduce-only order for the whole position. The owner can also close or withdraw on Hyperliquid directly at any time, and revoke the agent there.
+`open` sends the first order. `reset(plan)` starts a running plan again from today's account value, with the same settings or new ones: it re-arms a plan that landed on its floor, changes the settings, or follows a deposit or withdrawal, which the contract can't tell apart from gains and losses. The new floor can be lower than the old one; the app says so before the owner confirms. `close(flatten)` stops the plan and, with `flatten`, sends a reduce-only order for the whole position. The owner can also close or withdraw on Hyperliquid directly at any time, and revoke the agent there.
 
 ## Safety checks in v0
 

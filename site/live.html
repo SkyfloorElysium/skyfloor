@@ -46,6 +46,8 @@ h1{font-size:clamp(28px,3.4vw,42px);font-weight:700}
 .card{border:1px solid var(--rule);border-radius:14px;padding:20px 22px;display:grid;gap:14px;align-content:start}
 .card h2{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .card[hidden]{display:none}
+#changeSlot{border-top:1px solid var(--rule);padding-top:14px}
+#changeSlot[hidden],fieldset[hidden]{display:none}
 button{font:inherit;font-weight:500;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;justify-self:start}
 button:hover:not(:disabled){border-color:var(--sky)}
 button:focus-visible{outline:2px solid var(--sf);outline-offset:2px}
@@ -135,8 +137,8 @@ footer{border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
         <li id="stepFund"><h3>Fund the account</h3><p class="note" id="fundNote"></p><div class="row" id="fundActions"></div></li>
         <li id="stepPlan"><h3>Choose the plan</h3>
           <form class="form" id="planForm" onsubmit="return false">
-            <fieldset><legend>Market</legend><div class="opts" id="o-coin"></div></fieldset>
-            <fieldset><legend>Position</legend><div class="opts" id="o-dir"></div></fieldset>
+            <fieldset id="f-coin"><legend>Market</legend><div class="opts" id="o-coin"></div></fieldset>
+            <fieldset id="f-dir"><legend>Position</legend><div class="opts" id="o-dir"></div></fieldset>
             <fieldset><legend>Setup</legend><div class="opts" id="o-preset"></div></fieldset>
             <div class="sl"><label for="maxLoss">Most you can lose</label><output for="maxLoss" id="v-maxLoss"></output><input type="range" id="maxLoss" min="5" max="60" step="1"></div>
             <div class="sl"><label for="startLev">Leverage at the start</label><output for="startLev" id="v-startLev"></output><input type="range" id="startLev" min="0.5" max="5" step="0.1"></div>
@@ -159,9 +161,11 @@ footer{border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
       <div class="kv"><span id="posLabel">Position</span><b id="pos"></b></div>
       <div class="kv"><span>Status</span><b id="status"></b></div>
       <div class="row">
+        <button type="button" id="changeBtn" aria-expanded="false" aria-controls="changeSlot">Change or restart the plan</button>
         <button type="button" id="close">Stop the plan, keep the position</button>
         <button type="button" id="flatten">Stop and sell everything</button>
       </div>
+      <div id="changeSlot" hidden></div>
       <p class="msg" id="planMsg" role="status"></p>
     </section>
 
@@ -205,6 +209,7 @@ function abis() {
   skyAbi = V.parseAbi([
     `function open(uint32 asset, int8 dir, ${plan} plan)`,
     "function close(bool flatten)",
+    `function reset(${plan} plan)`,
     `function positionOf(address account) view returns ((${plan} plan, uint32 asset, int8 dir, bool active, uint64 pendingSince, uint64 validAfter, uint128 pending, uint256 floor, uint256 top))`,
     "function check(address account) view returns (bool due, uint256 floor, int256 exposure, uint256 target)",
     `event Opened(address indexed account, uint32 asset, int8 dir, ${plan} plan, uint256 equity, uint256 floor)`,
@@ -212,6 +217,7 @@ function abis() {
     "event FloorRaised(address indexed account, uint256 floor)",
     "event OrderSettled(address indexed account, uint128 indexed cloid, bool ok, int256 filled)",
     "event Closed(address indexed account, bool flatten)",
+    `event Reset(address indexed account, ${plan} plan, uint256 equity, uint256 floor)`,
     "error AlreadyOpen()", "error NotOpen()", "error BadPlan()", "error NotAgent()", "error StaleReading()", "error NoPrice()",
     "error PositionNotEmpty()", "error TooSmall()", "error OrderPending()", "error ReadingBeforeLastOrder()", "error NotVenue()",
   ]);
@@ -231,6 +237,8 @@ const REASONS = {
   StaleReading: "Hyperliquid's data is running late. Try again in a moment.",
   NoPrice: "Hyperliquid has no price for this market right now.",
   NotOpen: "There is no open plan on this account.",
+  OrderPending: "An order is still on its way. Try again in a few seconds.",
+  ReadingBeforeLastOrder: "Hyperliquid's data hasn't caught up with the last order yet. Try again in a second.",
 };
 function reason(e) {
   if (e?.code === 4001 || /rejected|denied/i.test(e?.message || "")) return "You cancelled it in your wallet.";
@@ -277,13 +285,32 @@ $("#planForm").addEventListener("input", (e) => {
   for (const r of document.querySelectorAll('input[name="preset"]')) r.checked = r.value === p;
   planNote();
 });
-let lastEquity = 0;
+let lastEquity = 0, mode = "open", changing = false;
 function planNote() {
   const E = lastEquity, F = (1 - st.maxLoss) * E;
+  if (mode === "plan") {
+    $("#planNote").textContent = `Restarting sets the floor ${pc(st.maxLoss)} below today's ${money(E)}: ${money(F)}, and moves the position to ${lv(st.startLev)}, up to ${lv(st.cap)} after gains. The new floor can be lower than the current one.`;
+    return;
+  }
   $("#planNote").textContent = E > 0
     ? `With ${money(E)} in the account: floor ${money(F)}, a first position of ${money(st.startLev * E)} (${lv(st.startLev)}), up to ${lv(st.cap)} after gains.`
     : "Fund the account to see what this plan opens.";
 }
+// The plan form sits in the open steps, or in the plan card when changing a running plan.
+function placeForm(slot, restarting) {
+  const f = $("#planForm");
+  if (f.parentElement !== slot) slot.appendChild(f);
+  $("#f-coin").hidden = restarting;
+  $("#f-dir").hidden = restarting;
+  $("#open").textContent = restarting ? "Restart from today's balance" : "Open the plan";
+}
+$("#changeBtn").addEventListener("click", () => {
+  changing = !changing;
+  $("#changeSlot").hidden = !changing;
+  $("#changeBtn").setAttribute("aria-expanded", String(changing));
+  if (changing && planNow) { Object.assign(st, planNow); paintForm(); planNote(); }
+});
+let planNow = null;
 
 // Wallet and chain
 async function connect() {
@@ -344,6 +371,7 @@ async function refresh() {
 }
 
 async function showOpen() {
+  if (mode !== "open") { mode = "open"; changing = false; $("#changeSlot").hidden = true; placeForm($("#stepPlan"), false); }
   $("#openCard").hidden = false;
   $("#planCard").hidden = true;
   const asset = net.assets[st.coin];
@@ -369,11 +397,19 @@ async function showOpen() {
 
 const WAD = 10n ** 18n;
 const toWad = (x) => BigInt(Math.round(x * 1e6)) * 10n ** 12n;
-$("#open").addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("open", [net.assets[st.coin], st.dir, { maxLoss: toWad(st.maxLoss), startLev: toWad(st.startLev), cap: toWad(st.cap), band: toWad(0.2), lock: st.lock }]), "The plan is open."));
+const planArg = () => ({ maxLoss: toWad(st.maxLoss), startLev: toWad(st.startLev), cap: toWad(st.cap), band: toWad(0.2), lock: st.lock });
+$("#open").addEventListener("click", (e) => {
+  if (mode === "plan") {
+    act(e.target, $("#planMsg"), () => send("reset", [planArg()]), "The plan restarted from today's balance.").then(() => { changing = false; $("#changeSlot").hidden = true; $("#changeBtn").setAttribute("aria-expanded", "false"); });
+  } else {
+    act(e.target, $("#openMsg"), () => send("open", [net.assets[st.coin], st.dir, planArg()]), "The plan is open.");
+  }
+});
 $("#close").addEventListener("click", (e) => act(e.target, $("#planMsg"), () => send("close", [false]), "The plan is stopped. The position stays as it is."));
 $("#flatten").addEventListener("click", (e) => act(e.target, $("#planMsg"), () => send("close", [true]), "The plan is stopped and the position is being sold."));
 
 async function showPlan(pos) {
+  if (mode !== "plan") { mode = "plan"; placeForm($("#changeSlot"), true); }
   $("#openCard").hidden = true;
   $("#planCard").hidden = false;
   $("#feedCard").hidden = false;
@@ -382,6 +418,10 @@ async function showPlan(pos) {
   const E = num(view.equity), q = num(view.size), P = num(view.markPx), F = num(pos.floor), top = num(pos.top);
   const plan = { maxLoss: num(pos.plan.maxLoss), startLev: num(pos.plan.startLev), cap: num(pos.plan.cap), band: num(pos.plan.band), lock: pos.plan.lock };
   const cush = Math.max(0, E - F), lev = E > 0 ? (Math.abs(q) * P) / E : 0, side = pos.dir > 0 ? "long" : "short";
+  planNow = { maxLoss: plan.maxLoss, startLev: plan.startLev, cap: plan.cap, lock: plan.lock };
+  lastEquity = E;
+  if (changing) planNote();
+  $("#open").disabled = busy;
   $("#title").textContent = `${coin} ${side}, never below ${money(F)}`;
   $("#sub").textContent = `Started at ${lv(plan.startLev)}, allowed up to ${lv(plan.cap)} after gains${plan.lock ? ", with gains locked in" : ""}. Skyfloor acts as soon as the market moves.`;
   const figs = [["Account value", money(E), ""], ["Floor", money(F), plan.lock ? "rises with highs" : "fixed"], ["Cushion", money(cush), E > 0 ? pc(cush / E) + " of the account" : ""], ["Leverage", lv(lev), "cap " + lv(plan.cap)]];
@@ -425,6 +465,7 @@ async function feed(coin) {
       text = a.ok ? `${num(a.filled) >= 0 ? "bought" : "sold"} ${qty(num(a.filled))} ${coin}.` : "Skyfloor will try again on the next reading.";
     } else if (e.eventName === "FloorRaised") { k = "floor"; head = "Floor raised"; text = `to ${money(num(a.floor))}.`; }
     else if (e.eventName === "Closed") { k = "close"; head = "Plan stopped"; text = a.flatten ? "and the position sold." : "The position stays."; }
+    else if (e.eventName === "Reset") { k = "floor"; head = "Plan restarted"; text = `floor ${money(num(a.floor))} on ${money(num(a.equity))}.`; }
     return `<li class="k-${k}"><time>${esc(when)}</time><span><b>${esc(head)}</b>: ${esc(text)}</span></li>`;
   }).join("") || `<li><span>Nothing yet.</span></li>`;
 }

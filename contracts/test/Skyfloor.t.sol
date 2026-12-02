@@ -200,6 +200,58 @@ contract SkyfloorTest is Test {
         assertEq(size(), before, "an add does not chase the price past 1%");
     }
 
+    function test_ResetReArmsAPlanThatLanded() public {
+        openAlice(1, false);
+        uint256 px = 40e18;
+        for (uint256 i = 0; i < 400 && size() != 0; i++) {
+            px = px * 998 / 1000;
+            move(px);
+            (bool due,,,) = sky.check(ALICE);
+            if (due) sky.rebalance(ALICE);
+        }
+        assertEq(size(), 0, "landed");
+        int256 e = equity();
+        move(px);
+        vm.prank(ALICE);
+        sky.reset(balanced(false));
+        Skyfloor.Position memory p = sky.positionOf(ALICE);
+        assertEq(p.floor, uint256(e) * 75 / 100);
+        assertApproxEqRel(uint256(size()) * px / 1e18, uint256(e) * 2, 1e9, "back at 2x");
+    }
+
+    function test_ResetTakesNewSettingsFromTodaysValue() public {
+        openAlice(1, false);
+        move(44e18); // the account is now worth $1,200
+        vm.prank(ALICE);
+        sky.reset(SkyfloorMath.Plan({maxLoss: 0.35e18, startLev: 3e18, cap: 5e18, band: 0.2e18, lock: true}));
+        Skyfloor.Position memory p = sky.positionOf(ALICE);
+        assertEq(p.floor, 780e18);
+        assertEq(p.top, 1200e18);
+        assertTrue(p.plan.lock);
+        assertApproxEqRel(uint256(size()) * 44, 3600e18, 1e9, "3x of $1,200");
+    }
+
+    function test_ResetFollowsADeposit() public {
+        openAlice(1, false);
+        venue.fund(ALICE, HYPE, 1000e18); // the owner adds $1,000
+        move(40e18);
+        vm.prank(ALICE);
+        sky.reset(balanced(false));
+        assertEq(sky.positionOf(ALICE).floor, 1500e18);
+        assertApproxEqRel(uint256(size()) * 40, 4000e18, 1e9);
+    }
+
+    function test_ResetWaitsForAPendingOrderAndNeedsAPlan() public {
+        venue.setAsync(true);
+        openAlice(1, false);
+        vm.prank(ALICE);
+        vm.expectRevert(Skyfloor.OrderPending.selector);
+        sky.reset(balanced(false));
+        vm.prank(address(0xB0B));
+        vm.expectRevert(Skyfloor.NotOpen.selector);
+        sky.reset(balanced(false));
+    }
+
     function test_StaleReadingsAreRefused() public {
         openAlice(1, false);
         vm.warp(block.timestamp + 6);

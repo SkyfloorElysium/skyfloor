@@ -51,6 +51,7 @@ contract Skyfloor is IVenueCallback {
         uint256 size
     );
     event FloorRaised(address indexed account, uint256 floor);
+    event Reset(address indexed account, SkyfloorMath.Plan plan, uint256 equity, uint256 floor);
     event OrderSettled(address indexed account, uint128 indexed cloid, bool ok, int256 filled);
     event Closed(address indexed account, bool flatten);
 
@@ -124,6 +125,30 @@ contract Skyfloor is IVenueCallback {
         // settles can still show the position from before it. Acting on it would trade twice.
         if (a.time <= p.validAfter) revert ReadingBeforeLastOrder();
         return _rebalance(account, p, a);
+    }
+
+    /// @notice Starts the caller's plan again from the account value now, with `plan`: the same
+    ///         settings or new ones. Use it to re-arm a plan that landed on its floor, to change the
+    ///         settings, or after adding or taking out funds, which the contract can't tell apart from
+    ///         gains and losses. The floor goes back to (1 - maxLoss) of today's account value, which
+    ///         can be lower than the old one, and the next order moves the position to the new target.
+    function reset(SkyfloorMath.Plan calldata plan) external {
+        Position storage p = _positions[msg.sender];
+        if (!p.active) revert NotOpen();
+        if (_blocked(p)) revert OrderPending();
+        _validate(plan);
+        IVenue.AccountView memory a = _read(msg.sender, p.asset);
+        if (a.time <= p.validAfter) revert ReadingBeforeLastOrder();
+        if (a.equity <= 0) revert TooSmall();
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint256 e = uint256(a.equity);
+        uint256 floor = e * (WAD - plan.maxLoss) / WAD;
+        if ((e - floor) * plan.startLev / plan.maxLoss < minOrder) revert TooSmall();
+        p.plan = plan;
+        p.floor = floor;
+        p.top = e;
+        emit Reset(msg.sender, plan, e, floor);
+        _rebalance(msg.sender, p, a);
     }
 
     /// @notice Stops the caller's plan. With `flatten`, also sends a reduce-only order that closes
