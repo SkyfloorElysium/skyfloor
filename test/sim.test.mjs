@@ -248,6 +248,25 @@ test("the live view says at which prices the rule acts next", () => {
   close(t.up, (6.4 * (2750 - E0)) / 108, 1e-6);
 });
 
+test("a stop at the floor closes the plain position once and for all", () => {
+  const crash = [100]; for (let i = 0; i < 20; i++) crash.push(crash.at(-1) * 0.98);
+  const r = S.simulate(S.buildPath(series(crash), []), balanced);
+  assert.equal(r.stop.stopped, true);
+  assert.ok(r.stop.end < 750 && r.stop.end > 740, `stopped at ${r.stop.end}`);
+  assert.equal(r.stop.eq.at(-1), r.stop.end);
+
+  const rally = [100]; for (let i = 0; i < 20; i++) rally.push(rally.at(-1) * 1.02);
+  const up = S.simulate(S.buildPath(series(rally), []), balanced);
+  assert.equal(up.stop.stopped, false);
+  assert.equal(up.stop.end, up.plain.end);
+
+  // A dip deep enough to hit the stop, then a recovery: the stop is out, Skyfloor is still in.
+  const dip = [100]; for (let i = 0; i < 8; i++) dip.push(dip.at(-1) * 0.98); for (let i = 0; i < 20; i++) dip.push(dip.at(-1) * 1.02);
+  const v = S.simulate(S.buildPath(series(dip), []), balanced);
+  assert.equal(v.stop.stopped, true);
+  assert.ok(v.sky.end > v.stop.end, `Skyfloor ${v.sky.end} vs stop ${v.stop.end}`);
+});
+
 test("helpers: last days, daily volatility, determinism", () => {
   const set = walk(5, 24 * 180, 60, 0.05);
   assert.equal(S.lastDays(set, 90).candles.length, 24 * 90);

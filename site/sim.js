@@ -7,6 +7,8 @@
  *           at startLev and can never be designed to lose more than maxLoss.
  *   plain - an ordinary leveraged position opened once and left alone (can be liquidated).
  *   token - a constant-leverage token that rebalances back to its leverage (no floor).
+ *   stop  - a plain leveraged position with a stop-loss at the floor: closed in full once the
+ *           account falls to it, then out for good.
  *
  * Works in the browser (window.Skyfloor) and in Node (require / import).
  */
@@ -101,7 +103,7 @@
   // Run one strategy over a path.
   //   s.kind: "sky" | "plain" | "token"; s.dir: 1 long, -1 short
   //   sky:   s.maxLoss, s.startLev, s.cap, s.lock (floor rises with new highs), s.react ("move" | "hour" | "day")
-  //   plain: s.lev        token: s.lev
+  //   plain: s.lev        token: s.lev        stop: s.lev, s.maxLoss (the stop sits at the floor)
   function run(path, s, opt) {
     const o = Object.assign({}, DEFAULTS, opt);
     const p = path.price, fl = path.flags, fr = path.fund, N = p.length, K = path.closeIdx.length;
@@ -114,7 +116,8 @@
     const plan = sky ? { maxLoss: s.maxLoss, startLev: s.startLev, cap: s.cap, lock: !!s.lock, band } : null;
 
     let E = o.start, q = 0, P = p[0];
-    let F = sky ? (1 - s.maxLoss) * o.start : 0, top = o.start;
+    const stop = s.kind === "stop";
+    let F = sky || stop ? (1 - s.maxLoss) * o.start : 0, top = o.start;
     let peak = E, low = E, lowAt = 0, maxDD = 0;
     let trades = 0, traded = 0, costs = 0, fees = 0, funding = 0, pnl = 0;
     let gap = Infinity, gapAt = 0, liq = -1, dead = false, out = 0, levSum = 0, k = 0;
@@ -144,8 +147,9 @@
       if (q !== 0 && (fl[i] & HOUR)) { const f = q * P * fr[i]; E -= f; funding += f; }
 
       if (!dead && (i === 0 || mask === 0 || (fl[i] & mask))) {
-        if (s.kind === "plain") {
+        if (s.kind === "plain" || stop) {
           if (i === 0) trade((dir * s.lev * E) / P);
+          else if (stop && q !== 0 && E <= F) { trade(0); dead = true; }
         } else if (s.kind === "token") {
           const target = s.lev * E, dev = Math.abs(Math.abs(q) * P - target);
           if (i === 0 || (dev > band * target && dev >= o.minOrder)) trade((dir * target) / P);
@@ -178,7 +182,8 @@
       trades, traded, costs, fees, funding, pnl,
       liq, // candle index of a liquidation, or -1
       gap: sky ? gap : null, gapAt: sky ? Math.min(gapAt, K - 1) : null, // worst (equity - floor)
-      floorStart: sky ? (1 - s.maxLoss) * o.start : null, floorEnd: sky ? F : null,
+      floorStart: sky || stop ? (1 - s.maxLoss) * o.start : null, floorEnd: sky || stop ? F : null,
+      stopped: stop && dead && liq < 0,
       mult: m, outShare: K ? out / K : 0, avgLev: K ? levSum / K : 0,
       eq, lev, floor,
     };
@@ -193,6 +198,7 @@
       hourly: run(path, Object.assign({}, sky, { react: "hour" }), opt),
       daily: run(path, Object.assign({}, sky, { react: "day" }), opt),
       plain: run(path, { kind: "plain", dir, lev: setup.startLev }, opt),
+      stop: run(path, { kind: "stop", dir, lev: setup.startLev, maxLoss: setup.maxLoss }, opt),
       token: run(path, { kind: "token", dir, lev: setup.startLev }, opt),
       one: run(path, { kind: "plain", dir, lev: 1 }, opt),
     };
@@ -334,11 +340,13 @@
     const dir = setup.dir < 0 ? -1 : 1;
     const sky = run(path, { kind: "sky", dir, maxLoss: setup.maxLoss, startLev: setup.startLev, cap: Math.max(setup.cap, setup.startLev), lock: !!setup.lock, band: setup.band, react: "move" }, opt);
     const plain = run(path, { kind: "plain", dir, lev: setup.startLev }, opt);
+    const stop = run(path, { kind: "stop", dir, lev: setup.startLev, maxLoss: setup.maxLoss }, opt);
     const token = run(path, { kind: "token", dir, lev: setup.startLev }, opt);
     const one = run(path, { kind: "plain", dir, lev: 1 }, opt);
     return {
       sky: sky.end, skyLanded: landedAt(sky) >= 0, skyBelow: sky.gap < 0,
       plain: plain.end, plainLiq: plain.liq >= 0,
+      stop: stop.end, stopped: stop.stopped,
       token: token.end, one: one.end,
     };
   }

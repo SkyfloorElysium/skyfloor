@@ -230,7 +230,18 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band alt" id="elysium">
+<section class="band alt" id="versus">
+  <div class="wrap">
+    <h2>Why not a stop-loss, or options?</h2>
+    <div class="why">
+      <div><h3>A stop-loss is all or nothing</h3><p id="vsStop">A stop caps the loss too, but the position stays at full size until the price hits it, and then you are out.</p></div>
+      <div><h3>Options charge up front</h3><p>A call or a put gives a similar shape, a capped loss with leveraged upside, for a premium paid on day one and lost at expiry if the move doesn't come. Skyfloor builds that shape from the perp you already trade: no expiry and nothing paid up front. It pays through rebalancing instead, mostly when the market chops.</p></div>
+      <div><h3>A leveraged token has no floor</h3><p>A constant-leverage token rebalances too, so it doesn't get liquidated the way a plain position does, but it keeps its leverage all the way down. Skyfloor's leverage falls as the account nears the floor and reaches zero there.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="elysium">
   <div class="wrap">
     <h2>It runs on Elysium because the floor needs a fast, trustless hand</h2>
     <div class="why">
@@ -241,7 +252,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="limits">
+<section class="band alt" id="limits">
   <div class="wrap">
     <h2>What this simulation can't tell you</h2>
     <ul id="limitsList">
@@ -465,12 +476,15 @@ const eqAt = (r, i) => (i === 0 ? r.start : r.eq[i - 1]);
 const SERIES = () => {
   const L = lv(st.startLev);
   return [
-    { id: "sky", name: "Skyfloor", color: "var(--sf)", w: 2.75 },
-    { id: "plain", name: `Plain ${L}`, color: "var(--plain)", w: 1.5 },
-    { id: "token", name: `${L} token`, color: "var(--token)", w: 1.5 },
-    { id: "one", name: "1×, no leverage", color: "var(--one)", w: 1.5 },
+    { id: "sky", name: "Skyfloor", short: "Skyfloor", color: "var(--sf)", w: 2.75 },
+    { id: "plain", name: `Plain ${L}`, short: `Plain ${L}`, color: "var(--plain)", w: 1.5 },
+    { id: "stop", name: `Plain ${L}, stop at the floor`, short: "With a stop", color: "var(--plain)", w: 1.5, dash: "6 4" },
+    { id: "token", name: `${L} token`, short: `${L} token`, color: "var(--token)", w: 1.5 },
+    { id: "one", name: "1×, no leverage", short: "1×", color: "var(--one)", w: 1.5 },
   ];
 };
+
+const swatch = (s) => (s.dash ? `background:repeating-linear-gradient(90deg,${s.color} 0 6px,transparent 6px 10px)` : `background:${s.color}`);
 
 // Main chart: price, account value and Skyfloor leverage on one time axis
 let geo = null, hover = -1;
@@ -516,7 +530,14 @@ function drawMain() {
   o += `<path d="${floorD}L${W - R} ${ye + he}L${L} ${ye + he}Z" fill="var(--below)"/>`;
   o += `<path d="${floorD}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
   // strategy lines, quiet ones first
-  for (const s of series.slice().reverse()) o += `<path d="${line(n, xi, (i) => Ye(eqAt(r[s.id], i)), maxPts)}" fill="none" stroke="${s.color}" stroke-width="${s.w}" stroke-linejoin="round"/>`;
+  for (const s of series.slice().reverse()) o += `<path d="${line(n, xi, (i) => Ye(eqAt(r[s.id], i)), maxPts)}" fill="none" stroke="${s.color}" stroke-width="${s.w}" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
+  // where the stop closed the position
+  const stopK = r.stop.stopped ? S.landedAt(r.stop) : -1;
+  if (stopK >= 0) {
+    const k = stopK + 1, sx = xi(k), sy = Ye(eqAt(r.stop, k)), right = sx < W - R - 110;
+    o += `<circle cx="${sx}" cy="${sy}" r="5" fill="var(--bg)" stroke="var(--plain)" stroke-width="2.5"/>`;
+    o += `<text x="${sx + (right ? 9 : -9)}" y="${sy + 18}" text-anchor="${right ? "start" : "end"}" class="ink">stopped out ${esc(dateOf(tAt(v, k)))}</text>`;
+  }
   // liquidation mark
   if (r.plain.liq >= 0) {
     const k = r.plain.liq + 1, lx = xi(k), ly = Ye(eqAt(r.plain, k));
@@ -531,13 +552,13 @@ function drawMain() {
   o += `<text x="${L - 8}" y="${Yl(st.cap) + 4}" text-anchor="end">${esc(lv(st.cap))}</text><text x="${L - 8}" y="${Yl(0) + 4}" text-anchor="end">0×</text>`;
   // direct labels at the right edge
   if (!narrow) {
-    const labs = series.map((s) => ({ y: Ye(r[s.id].end), text: s.name, color: s.color, bold: s.id === "sky" }));
+    const labs = series.map((s) => ({ y: Ye(r[s.id].end), text: s.short, color: s.color, dash: s.dash, bold: s.id === "sky" }));
     labs.push({ y: Ye(r.sky.floorEnd), text: "Floor", color: "var(--ink)" });
     labs.sort((a, b) => a.y - b.y);
     for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 17) labs[i].y = labs[i - 1].y + 17;
     const over = labs[labs.length - 1].y - (ye + he);
     if (over > 0) for (const l of labs) l.y -= over;
-    for (const l of labs) o += `<line x1="${W - R + 6}" x2="${W - R + 20}" y1="${l.y}" y2="${l.y}" stroke="${l.color}" stroke-width="3"/><text x="${W - R + 26}" y="${l.y + 4}" class="ink"${l.bold ? ' font-weight="700"' : ""}>${esc(l.text)}</text>`;
+    for (const l of labs) o += `<line x1="${W - R + 6}" x2="${W - R + 20}" y1="${l.y}" y2="${l.y}" stroke="${l.color}" stroke-width="3"${l.dash ? ' stroke-dasharray="4 3"' : ""}/><text x="${W - R + 26}" y="${l.y + 4}" class="ink"${l.bold ? ' font-weight="700"' : ""}>${esc(l.text)}</text>`;
     o += `<text x="${W - R + 6}" y="${Yl(st.cap) + 4}">cap</text>`;
   }
   o += `<g id="xh"></g><rect x="${L}" y="${yp}" width="${W - L - R}" height="${yl + hl - yp}" fill="transparent" id="hit"/>`;
@@ -556,7 +577,7 @@ function showHover(i) {
   o += `<circle cx="${xx}" cy="${g.Yp(g.pAt(i))}" r="3.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><circle cx="${xx}" cy="${g.Yl(g.levAt(i))}" r="3.5" fill="var(--sf)" stroke="var(--bg)" stroke-width="2"/>`;
   $("#xh").innerHTML = o;
   const tip = $("#tip");
-  const rows = g.series.map((s) => `<div><span><i style="background:${s.color}"></i>${esc(s.name)}</span><span>${esc(money(eqAt(r[s.id], i)))}</span></div>`).join("");
+  const rows = g.series.map((s) => `<div><span><i style="${swatch(s)}"></i>${esc(s.name)}</span><span>${esc(money(eqAt(r[s.id], i)))}</span></div>`).join("");
   tip.innerHTML = `<b>${esc(dateOf(tAt(v, i), v.per.days <= 30))}</b><div><span>${esc(v.coin)}</span><span>${esc(px(g.pAt(i)))}</span></div>${rows}<div><span>Floor</span><span>${esc(money(g.flAt(i)))}</span></div><div><span>Skyfloor leverage</span><span>${esc(lv(g.levAt(i)))}</span></div>`;
   tip.hidden = false;
   const tw = tip.offsetWidth, left = xx + 14 + tw > g.W ? xx - 14 - tw : xx + 14;
@@ -640,17 +661,17 @@ function renderSpeed() {
 
 function renderTable() {
   const v = view, r = v.res, L = lv(st.startLev);
-  const rows = [["sky", "Skyfloor", "var(--sf)"], ["plain", `Plain ${L} position`, "var(--plain)"], ["token", `Constant ${L}, like a leveraged token`, "var(--token)"], ["one", "1×, no leverage", "var(--one)"]];
+  const rows = [["sky", "Skyfloor", "var(--sf)"], ["plain", `Plain ${L} position`, "var(--plain)"], ["stop", `Plain ${L} with a stop at the floor`, "var(--plain)", true], ["token", `Constant ${L}, like a leveraged token`, "var(--token)"], ["one", "1×, no leverage", "var(--one)"]];
   const head = ["", "Ended", "Return", "Lowest", "Biggest drop", "Trades", "Fees and slippage", "Skyfloor fee", "Funding"];
-  $("#table").innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>` + rows.map(([id, name, color]) => {
+  $("#table").innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>` + rows.map(([id, name, color, dash]) => {
     const x = r[id];
-    const ended = x.liq >= 0 ? `${money(x.end)}, liquidated` : money(x.end);
+    const ended = x.liq >= 0 ? `${money(x.end)}, liquidated` : x.stopped ? `${money(x.end)}, stopped out` : money(x.end);
     const cells = [ended, pct(x.ret), money(x.low), pct(-x.maxDD), nf0.format(x.trades), money(x.costs), id === "sky" ? money(x.fees) : "", signed(-x.funding)];
-    return `<tr${id === "sky" ? ' class="me"' : ""}><td><i style="background:${color}"></i>${esc(name)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
+    return `<tr${id === "sky" ? ' class="me"' : ""}><td><i style="${swatch({ color, dash })}"></i>${esc(name)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
   }).join("") + "</tbody>";
   const best = rows.map(([id]) => id).sort((a, b) => r[b].end - r[a].end)[0];
-  const safest = rows.map(([id]) => id).filter((id) => id !== "one").sort((a, b) => r[b].low - r[a].low)[0];
-  const nameOf = { sky: "Skyfloor", plain: `the plain ${L} position`, token: `the ${L} token`, one: "holding at 1×" };
+  const safest = rows.map(([id]) => id).filter((id) => id !== "one" && id !== "stop").sort((a, b) => r[b].low - r[a].low)[0];
+  const nameOf = { sky: "Skyfloor", plain: `the plain ${L} position`, stop: `the plain ${L} position with a stop`, token: `the ${L} token`, one: "holding at 1×" };
   let title = best === "sky" ? `Skyfloor finished first and its worst point was ${money(r.sky.low)}` : `${nameOf[best][0].toUpperCase() + nameOf[best].slice(1)} finished first; Skyfloor's worst point was ${money(r.sky.low)}`;
   if (safest === "sky" && best !== "sky") title += `, the highest of the leveraged choices`;
   $("#compareTitle").textContent = title + ".";
@@ -700,7 +721,7 @@ function renderTop() {
   $("#figs").innerHTML = figs.map(([k, val, sub]) => `<div><dt>${esc(k)}</dt><dd>${esc(val)}<small>${esc(sub)}</small></dd></div>`).join("");
   $("#peek").textContent = `Skyfloor ${money(sky.end)} (${pct(sky.ret)}), lowest ${money(sky.low)}, plain ${L} ${plain.liq >= 0 ? "liquidated" : money(plain.end)}`;
   $("#derived").textContent = `Skyfloor holds a position worth ${+v.m.toFixed(2)} times the cushion. At the start, a drop of about ${pc(1 / v.m)} before it reacts would reach the floor.`;
-  $("#legend").innerHTML = SERIES().map((s) => `<li><i style="background:${s.color}"></i>${esc(s.name)}</li>`).join("") + `<li><i style="background:var(--ink)"></i>Floor</li><li><i class="area" style="background:var(--below)"></i>Below the floor</li>`;
+  $("#legend").innerHTML = SERIES().map((s) => `<li><i style="${swatch(s)}"></i>${esc(s.name)}</li>`).join("") + `<li><i style="background:var(--ink)"></i>Floor</li><li><i class="area" style="background:var(--below)"></i>Below the floor</li>`;
   $("#gapLimit").textContent = `A drop faster than Skyfloor can react (about ${pc(1 / v.m)} in an instant, at the start, with this setup) can still push the account below the floor. Candles can't show moves that fast.`;
   const a = v.set.candles[0][0], b = v.path.times[v.path.times.length - 1];
   $("#source").textContent = `Prices (${v.per.step} candles) and hourly funding rates from Hyperliquid's public API, ${dateOf(a)} to ${dateOf(b, true)}. Data fetched ${manifest.generatedAt.slice(0, 10)}.`;
@@ -713,7 +734,7 @@ let outRun = 0, out = null;
 const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const OUT_ROWS = () => {
   const L = lv(st.startLev);
-  return [["sky", "Skyfloor", "var(--sf)"], ["plain", `Plain ${L}`, "var(--plain)"], ["token", `${L} token`, "var(--token)"], ["one", "1×", "var(--one)"]];
+  return [["sky", "Skyfloor", "var(--sf)"], ["plain", `Plain ${L}`, "var(--plain)"], ["stop", "With a stop", "var(--plain)"], ["token", `${L} token`, "var(--token)"], ["one", "1×", "var(--one)"]];
 };
 function startOutcomes() {
   const v = view, my = ++outRun;
@@ -751,7 +772,8 @@ function drawStrip() {
   rows.forEach(([id, name, color], j) => {
     const cy = T + rowH * (j + 0.5);
     o += `<text x="${L - 10}" y="${cy + 4}" text-anchor="end" class="ink">${esc(name)}</text>`;
-    out.res.forEach((r, i) => { o += `<circle cx="${x(r[id]).toFixed(1)}" cy="${(cy + (((i * 0.618034) % 1) - 0.5) * rowH * 0.62).toFixed(1)}" r="${narrow ? 2.5 : 3}" fill="${color}" opacity=".42"/>`; });
+    const dot = id === "stop" ? `fill="none" stroke="${color}" stroke-width="1.3" opacity=".6"` : `fill="${color}" opacity=".42"`;
+    out.res.forEach((r, i) => { o += `<circle cx="${x(r[id]).toFixed(1)}" cy="${(cy + (((i * 0.618034) % 1) - 0.5) * rowH * 0.62).toFixed(1)}" r="${narrow ? 2.5 : 3}" ${dot}/>`; });
     const v = sorted(id), med = v[Math.floor(v.length / 2)];
     o += `<line x1="${x(med)}" x2="${x(med)}" y1="${cy - rowH * 0.4}" y2="${cy + rowH * 0.4}" stroke="var(--ink)" stroke-width="2.5"/>`;
     const over = v.filter((val) => val > tk.hi).length;
@@ -768,12 +790,13 @@ function renderOutcomes() {
     let note = "";
     if (id === "sky") note = `landed on its floor in ${count((r) => r.skyLanded)}`;
     if (id === "plain") note = `liquidated in ${count((r) => r.plainLiq)}`;
-    return { id, name: id === "one" ? "1×, no leverage" : name, color, worst: vals[0], mid: vals[Math.floor(n / 2)], best: vals[n - 1], lost: below(id), note };
+    if (id === "stop") note = `stopped out in ${count((r) => r.stopped)}`;
+    return { id, name: id === "one" ? "1×, no leverage" : id === "stop" ? `Plain ${L} with a stop at the floor` : name, color, dash: id === "stop", worst: vals[0], mid: vals[Math.floor(n / 2)], best: vals[n - 1], lost: below(id), note };
   });
   const head = ["", "Worst", "Middle", "Best", `Lost more than ${money(lossCap)}`, "Also"];
   $("#outTable").innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>` + rows.map((r) => {
     const cells = [money(r.worst), money(r.mid), money(r.best), `${r.lost} of ${n}`, r.note];
-    return `<tr${r.id === "sky" ? ' class="me"' : ""}><td><i style="background:${r.color}"></i>${esc(r.name)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
+    return `<tr${r.id === "sky" ? ' class="me"' : ""}><td><i style="${swatch(r)}"></i>${esc(r.name)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
   }).join("") + "</tbody>";
   const sky = rows[0], plain = rows[1], landed = count((r) => r.skyLanded);
   const unit = out.blockMin === 1440 ? "days" : "six-hour stretches";
@@ -783,7 +806,15 @@ function renderOutcomes() {
   $("#strip").setAttribute("aria-label", `End balances across ${n} reshuffled histories for Skyfloor, plain ${L}, ${L} token and 1×. The table below gives the worst, middle and best results.`);
 }
 
-function render() { renderTop(); drawMain(); renderSpeed(); renderTable(); renderHow(); startOutcomes(); }
+
+function renderVersus() {
+  const v = view, r = v.res, L = lv(st.startLev), stopK = r.stop.stopped ? S.landedAt(r.stop) : -1;
+  const stopPart = stopK >= 0
+    ? `Over these ${v.per.label}, a plain ${L} position with a stop at ${money(r.stop.floorStart)} was stopped out on ${dateOf(tAt(v, stopK + 1))} and ended at ${money(r.stop.end)}.`
+    : `Over these ${v.per.label}, a plain ${L} position with a stop at ${money(r.stop.floorStart)} never hit it and ended at ${money(r.stop.end)}.`;
+  $("#vsStop").textContent = `A stop caps the loss too, but the position stays at full size until the price hits it, and then you are out for good. Skyfloor shrinks the position as the account falls, so a dip that recovers still leaves you in the trade, and it grows the position again as the account climbs. ${stopPart} Skyfloor ended at ${money(r.sky.end)}. A stop costs nothing until it is hit, while Skyfloor pays the chop cost above; in a fast market a stop can also fill well below its price.`;
+}
+function render() { renderTop(); drawMain(); renderSpeed(); renderTable(); renderHow(); renderVersus(); startOutcomes(); }
 const ro = new ResizeObserver(() => { if (view) { drawMain(); if (multDom) drawMults(); drawStrip(); } });
 ro.observe($("#fig"));
 paintControls();
