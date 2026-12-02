@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyfloor app</title>
+<meta name="description" content="Open a Skyfloor plan on your Hyperliquid account and watch it hold the floor.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE a shipped trading app: calm, exact, one clear next step at a time
+   IDEA a flight instrument panel for one plan: altitude above the ground, with the next manoeuvre spelled out
+   PICTURE the altitude bar and four instruments; before a plan, three numbered steps to take off
+   COLOUR white (night: deep sky #0a2147), brand sky #1c6dd0 header, canopy #ff5b1f for Skyfloor and the main action
+   TYPE Saira: 700 for figures and titles, 400 and 500 for text
+   LAYOUT sky header with the plan's state and figures; cards below in two columns, one on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a2147);--ink:light-dark(#0d1b30,#eaf2ff);--muted:light-dark(#4a5a72,#a9bdd9);--rule:light-dark(#d5e0ee,#25426f);--panel:light-dark(#f2f7fe,#0e2a57);--sky:light-dark(#1c6dd0,#16529c);--below:light-dark(#dde9f9,#133a6c);--sf:light-dark(#e2480b,#ff5b1f);--bad:#dc3c3d;--good:light-dark(#0a7d3a,#3fca78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Saira,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin-inline:auto}
+h1,h2,h3{margin:0;line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+p{margin:0}
+a{color:inherit;text-underline-offset:3px}
+.top{background:var(--sky);color:#fff;padding-top:16px;padding-bottom:clamp(20px,3vw,32px)}
+.nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;margin-bottom:clamp(18px,3vw,30px)}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;text-decoration:none}
+.mark{width:32px;height:32px;flex:none}
+.nav nav{display:flex;gap:4px}
+.nav nav a{text-decoration:none;font-weight:500;padding:8px 12px;border-radius:8px;min-height:40px;display:flex;align-items:center}
+.nav nav a[aria-current]{background:rgb(255 255 255 / .18)}
+.pill{margin-left:auto;font-size:14px;font-weight:500;border:1px solid rgb(255 255 255 / .5);border-radius:999px;padding:4px 12px;white-space:nowrap}
+.hero{display:grid;gap:18px 48px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,520px);align-items:end}}
+h1{font-size:clamp(28px,3.4vw,42px);font-weight:700}
+.lede{font-size:17px;margin-top:10px;max-width:60ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px 20px;margin:0}
+.figs div{border-top:1px solid rgb(255 255 255 / .45);padding-top:8px}
+.figs dt{font-size:14px}
+.figs dd{margin:0;font-size:clamp(22px,2.2vw,28px);font-weight:700;line-height:1.15;white-space:nowrap}
+.figs small{display:block;font-size:14px;font-weight:500}
+.layout{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){.layout{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.card{border:1px solid var(--rule);border-radius:14px;padding:20px 22px;display:grid;gap:14px;align-content:start}
+.card h2{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.card[hidden]{display:none}
+button{font:inherit;font-weight:500;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;justify-self:start}
+button:hover:not(:disabled){border-color:var(--sky)}
+button:focus-visible{outline:2px solid var(--sf);outline-offset:2px}
+button:disabled{opacity:.55;cursor:default}
+button.go{background:var(--sf);border-color:var(--sf);color:#fff}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 14px;align-items:start;counter-increment:s;padding:14px 0;border-top:1px solid var(--rule)}
+.steps li::before{content:counter(s);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--panel);border:1px solid var(--rule)}
+.steps li.done::before{content:"✓";background:var(--sky);color:#fff;border-color:var(--sky)}
+.steps li>*{grid-column:2}
+.steps h3{font-size:17px;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;border:1px solid var(--rule);border-radius:10px;padding:3px;gap:3px;background:var(--panel);width:max-content;max-width:100%}
+.opts label{position:relative}
+.opts input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.opts span{display:flex;align-items:center;justify-content:center;min-height:38px;padding:0 12px;border-radius:7px;font-weight:500;font-size:15px;white-space:nowrap}
+.opts label:hover span{background:var(--below)}
+.opts input:checked+span{background:var(--sky);color:#fff}
+.opts input:focus-visible+span{outline:2px solid var(--sf);outline-offset:1px}
+fieldset{border:0;padding:0;margin:0}
+legend{font-size:14px;color:var(--muted);padding:0;margin-bottom:6px}
+.form{display:grid;gap:12px}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:baseline}
+.sl label{font-weight:500}
+.sl output{font-weight:700;white-space:nowrap}
+.sl input{grid-column:1/-1}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px;background:transparent;margin:0;cursor:pointer;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--sf) var(--p),var(--rule) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--bg);border:3px solid var(--sf);margin-top:-9px}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--rule)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--sf)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--bg);border:3px solid var(--sf)}
+.sw{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer;font-weight:500}
+.sw input{appearance:none;-webkit-appearance:none;width:44px;height:26px;border-radius:13px;background:var(--rule);position:relative;flex:none;margin:0;cursor:pointer}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw input:checked{background:var(--sf)}
+.sw input:checked::after{transform:translateX(18px)}
+.alt{display:flex;height:30px;border-radius:6px;overflow:hidden;background:var(--panel)}
+.alt .fl{background:var(--below);border-right:2px solid var(--ink)}
+.alt .cu{background:var(--sf)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.kv b{font-weight:600;white-space:nowrap}
+.note{font-size:14px;color:var(--muted)}
+.msg{font-size:15px;border-radius:10px;padding:10px 14px;background:var(--panel);border:1px solid var(--rule)}
+.msg.bad{border-color:var(--bad)}
+.msg:empty{display:none}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.feed{list-style:none;margin:0;padding:0;max-height:460px;overflow:auto}
+.feed li{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:4px 12px;padding:9px 0;border-top:1px solid var(--rule);font-size:15px}
+.feed time{color:var(--muted);white-space:nowrap}
+.feed li.k-floor b,.feed li.k-land b{color:var(--sf)}
+.feed li.k-miss b{color:var(--bad)}
+.addr{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
+@media(max-width:600px){.feed li{grid-template-columns:minmax(0,1fr)}.opts span{padding:0 10px;font-size:14px}.pill{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div class="wrap nav">
+    <a class="brand" href="./"><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18a16 13 0 0 1 32 0z" fill="#ff5b1f"/><path d="M14 18a6 13 0 0 1 12 0z" fill="#ff8c62"/><path d="M4 18 20 33M14 18l6 15M26 18l-6 15M36 18 20 33" stroke="#fff" stroke-width="1.3" fill="none"/><path d="M2 37h36" stroke="#fff" stroke-width="2.2"/></svg>Skyfloor</a>
+    <nav aria-label="Pages"><a href="./">Simulator</a><a href="app.html">Demo</a><a href="live.html" aria-current="page">App</a></nav>
+    <span class="pill" id="net">Loading</span>
+  </div>
+  <div class="wrap hero">
+    <div>
+      <h1 id="title">Skyfloor</h1>
+      <p class="lede" id="sub">Leverage with a floor on your own Hyperliquid account.</p>
+    </div>
+    <dl class="figs" id="figs"></dl>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap layout">
+    <section class="card" id="connectCard" aria-label="Wallet">
+      <h2>Connect a wallet</h2>
+      <p>Skyfloor runs on your own Hyperliquid account. Connect the wallet that owns it; Skyfloor never takes custody of your funds.</p>
+      <button type="button" class="go" id="connect">Connect wallet</button>
+      <p class="msg" id="connectMsg" role="status"></p>
+    </section>
+
+    <section class="card" id="openCard" aria-label="Open a plan" hidden>
+      <h2>Open a plan</h2>
+      <ol class="steps">
+        <li id="stepAgent"><h3>Let Skyfloor trade your account</h3><p class="note" id="agentNote">Skyfloor needs permission to place and cancel orders on your Hyperliquid account. It can't withdraw or move funds, and you can revoke it at any time.</p><div class="row" id="agentActions"></div></li>
+        <li id="stepFund"><h3>Fund the account</h3><p class="note" id="fundNote"></p><div class="row" id="fundActions"></div></li>
+        <li id="stepPlan"><h3>Choose the plan</h3>
+          <form class="form" id="planForm" onsubmit="return false">
+            <fieldset><legend>Market</legend><div class="opts" id="o-coin"></div></fieldset>
+            <fieldset><legend>Position</legend><div class="opts" id="o-dir"></div></fieldset>
+            <fieldset><legend>Setup</legend><div class="opts" id="o-preset"></div></fieldset>
+            <div class="sl"><label for="maxLoss">Most you can lose</label><output for="maxLoss" id="v-maxLoss"></output><input type="range" id="maxLoss" min="5" max="60" step="1"></div>
+            <div class="sl"><label for="startLev">Leverage at the start</label><output for="startLev" id="v-startLev"></output><input type="range" id="startLev" min="0.5" max="5" step="0.1"></div>
+            <div class="sl"><label for="cap">Most leverage after gains</label><output for="cap" id="v-cap"></output><input type="range" id="cap" min="1" max="10" step="0.5"></div>
+            <label class="sw"><input type="checkbox" id="lock"><span>Lock in gains</span></label>
+            <p class="note" id="planNote"></p>
+            <button type="button" class="go" id="open">Open the plan</button>
+          </form>
+        </li>
+      </ol>
+      <p class="msg" id="openMsg" role="status"></p>
+    </section>
+
+    <section class="card" id="planCard" aria-label="Your plan" hidden>
+      <h2 id="planTitle">Your plan</h2>
+      <div class="alt" id="alt" role="img"><span class="fl"></span><span class="cu"></span></div>
+      <p class="note" id="altNote"></p>
+      <div class="kv"><span id="downLabel">Trims if the price falls to</span><b id="down"></b></div>
+      <div class="kv"><span id="upLabel">Adds if it rises to</span><b id="up"></b></div>
+      <div class="kv"><span id="posLabel">Position</span><b id="pos"></b></div>
+      <div class="kv"><span>Status</span><b id="status"></b></div>
+      <div class="row">
+        <button type="button" id="close">Stop the plan, keep the position</button>
+        <button type="button" id="flatten">Stop and sell everything</button>
+      </div>
+      <p class="msg" id="planMsg" role="status"></p>
+    </section>
+
+    <section class="card" id="feedCard" aria-label="Activity" hidden>
+      <h2>Activity</h2>
+      <ol class="feed" id="feed"></ol>
+    </section>
+  </div>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p id="where"></p>
+    <p>Code, contracts and tests: <a href="https://github.com/SkyfloorElysium/skyfloor">github.com/SkyfloorElysium/skyfloor</a></p>
+  </div>
+</footer>
+
+<script src="sim.js"></script>
+<script type="module">
+const S = window.Skyfloor;
+const $ = (q) => document.querySelector(q);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const nf2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (x) => (x <= -0.005 ? "−$" : "$") + (Math.abs(x) >= 100 ? nf0 : nf2).format(Math.abs(x));
+const pct = (x) => (x >= 0.0005 ? "+" : x <= -0.0005 ? "−" : "") + (Math.abs(x) * 100).toFixed(1) + "%";
+const pc = (x) => +(x * 100).toFixed(0) + "%";
+const lv = (x) => +x.toFixed(1) + "×";
+const px = (x) => "$" + (x >= 1000 ? nf0.format(x) : x >= 10 ? x.toFixed(2) : x.toFixed(4));
+const qty = (x) => { const a = Math.abs(x); return a >= 100 ? nf0.format(a) : a >= 1 ? a.toFixed(2) : a.toPrecision(3); };
+const num = (x) => Number(x) / 1e18; // 18-decimal on-chain amounts to numbers for display
+const say = (el, text, bad) => { el.textContent = text || ""; el.classList.toggle("bad", !!bad); };
+
+let V, net, chain, pub, wallet = null, account = null, timer = 0, busy = false;
+const st = Object.assign({ coin: "HYPE", dir: 1, lock: false }, S.PRESETS.balanced);
+
+// Contract interfaces
+let skyAbi, venueAbi;
+function abis() {
+  const plan = "(uint64 maxLoss, uint64 startLev, uint64 cap, uint64 band, bool lock)";
+  skyAbi = V.parseAbi([
+    `function open(uint32 asset, int8 dir, ${plan} plan)`,
+    "function close(bool flatten)",
+    `function positionOf(address account) view returns ((${plan} plan, uint32 asset, int8 dir, bool active, uint64 pendingSince, uint64 validAfter, uint128 pending, uint256 floor, uint256 top))`,
+    "function check(address account) view returns (bool due, uint256 floor, int256 exposure, uint256 target)",
+    `event Opened(address indexed account, uint32 asset, int8 dir, ${plan} plan, uint256 equity, uint256 floor)`,
+    "event Rebalanced(address indexed account, uint128 indexed cloid, int256 equity, uint256 floor, int256 exposure, uint256 target, bool isBuy, uint256 size)",
+    "event FloorRaised(address indexed account, uint256 floor)",
+    "event OrderSettled(address indexed account, uint128 indexed cloid, bool ok, int256 filled)",
+    "event Closed(address indexed account, bool flatten)",
+    "error AlreadyOpen()", "error NotOpen()", "error BadPlan()", "error NotAgent()", "error StaleReading()", "error NoPrice()",
+    "error PositionNotEmpty()", "error TooSmall()", "error OrderPending()", "error ReadingBeforeLastOrder()", "error NotVenue()",
+  ]);
+  venueAbi = V.parseAbi([
+    "function accountView(address account, uint32 asset) view returns ((int256 equity, int256 size, uint256 markPx, uint256 time))",
+    "function isAgent(address account, address agent) view returns (bool)",
+    "function fund(address account, uint32 asset, int256 usd)",
+    "function setAgent(address account, address agent, bool on)",
+  ]);
+}
+const REASONS = {
+  NotAgent: "Let Skyfloor trade your account first (step 1).",
+  PositionNotEmpty: "This account already holds a position in that market. Close it on Hyperliquid first: a plan opens on an empty position.",
+  TooSmall: "The account needs more funds for this plan.",
+  BadPlan: "Those settings are outside Skyfloor's limits.",
+  AlreadyOpen: "This account already has an open plan.",
+  StaleReading: "Hyperliquid's data is running late. Try again in a moment.",
+  NoPrice: "Hyperliquid has no price for this market right now.",
+  NotOpen: "There is no open plan on this account.",
+};
+function reason(e) {
+  if (e?.code === 4001 || /rejected|denied/i.test(e?.message || "")) return "You cancelled it in your wallet.";
+  const revert = e?.walk ? e.walk((x) => x instanceof V.ContractFunctionRevertedError) : null;
+  const name = revert?.data?.errorName;
+  return (name && REASONS[name]) || e?.shortMessage || e?.message || "Something went wrong.";
+}
+
+// Plan form
+const seg = (el, name, items, cur) => { $(el).innerHTML = items.map(([v, label]) => `<label><input type="radio" name="${name}" value="${esc(v)}" id="${name}-${esc(v)}"${String(v) === String(cur) ? " checked" : ""}><span>${esc(label)}</span></label>`).join(""); };
+const presetOf = () => Object.keys(S.PRESETS).find((k) => { const p = S.PRESETS[k]; return Math.abs(p.maxLoss - st.maxLoss) < 1e-9 && Math.abs(p.startLev - st.startLev) < 1e-9 && Math.abs(p.cap - st.cap) < 1e-9; }) || "";
+const SL = { maxLoss: [(v) => v / 100, (x) => Math.round(x * 100), (x) => pc(x)], startLev: [(v) => v, (x) => x, lv], cap: [(v) => v, (x) => x, lv] };
+function paintForm() {
+  seg("#o-coin", "coin", Object.keys(net.assets).map((c) => [c, c]), st.coin);
+  seg("#o-dir", "dir", [[1, "Long"], [-1, "Short"]], st.dir);
+  seg("#o-preset", "preset", [["careful", "Careful"], ["balanced", "Balanced"], ["bold", "Bold"]], presetOf());
+  sliders();
+}
+function sliders() {
+  for (const k in SL) {
+    const el = $("#" + k), v = SL[k][1](st[k]);
+    el.value = v;
+    el.style.setProperty("--p", ((v - el.min) / (el.max - el.min)) * 100 + "%");
+    $("#v-" + k).textContent = SL[k][2](st[k]);
+  }
+  $("#lock").checked = st.lock;
+}
+$("#planForm").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.name === "coin") st.coin = t.value;
+  if (t.name === "dir") st.dir = +t.value;
+  if (t.name === "preset") { Object.assign(st, S.PRESETS[t.value]); sliders(); }
+  if (t.id === "lock") st.lock = t.checked;
+  refresh();
+});
+$("#planForm").addEventListener("input", (e) => {
+  const k = e.target.id;
+  if (!SL[k]) return;
+  st[k] = SL[k][0](+e.target.value);
+  if (k === "startLev" && st.cap < st.startLev) st.cap = Math.min(10, Math.ceil(st.startLev * 2) / 2);
+  if (k === "cap" && st.startLev > st.cap) st.startLev = st.cap;
+  sliders();
+  const p = presetOf();
+  for (const r of document.querySelectorAll('input[name="preset"]')) r.checked = r.value === p;
+  planNote();
+});
+let lastEquity = 0;
+function planNote() {
+  const E = lastEquity, F = (1 - st.maxLoss) * E;
+  $("#planNote").textContent = E > 0
+    ? `With ${money(E)} in the account: floor ${money(F)}, a first position of ${money(st.startLev * E)} (${lv(st.startLev)}), up to ${lv(st.cap)} after gains.`
+    : "Fund the account to see what this plan opens.";
+}
+
+// Wallet and chain
+async function connect() {
+  say($("#connectMsg"), "");
+  if (!window.ethereum) { say($("#connectMsg"), "No browser wallet found. Install one such as Rabby or MetaMask, then reload this page.", true); return; }
+  try {
+    const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
+    const id = parseInt(await window.ethereum.request({ method: "eth_chainId" }), 16);
+    if (id !== net.chainId) {
+      const hex = "0x" + net.chainId.toString(16);
+      try {
+        await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+      } catch (e) {
+        if (e?.code !== 4902) throw e;
+        await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: net.name, nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 }, rpcUrls: [net.rpc], blockExplorerUrls: net.explorer ? [net.explorer] : [] }] });
+      }
+    }
+    account = V.getAddress(addr);
+    wallet = V.createWalletClient({ chain, transport: V.custom(window.ethereum), account });
+    $("#connectCard").hidden = true;
+    await refresh();
+    clearInterval(timer);
+    timer = setInterval(refresh, net.pollMs || 3000);
+  } catch (e) {
+    say($("#connectMsg"), reason(e), true);
+  }
+}
+$("#connect").addEventListener("click", connect);
+window.ethereum?.on?.("accountsChanged", () => location.reload());
+window.ethereum?.on?.("chainChanged", () => location.reload());
+
+async function send(functionName, args, address = net.skyfloor, abi = skyAbi) {
+  const hash = await wallet.writeContract({ address, abi, functionName, args });
+  const receipt = await pub.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("The transaction failed on-chain.");
+  return receipt;
+}
+async function act(button, msgEl, work, done) {
+  if (busy) return;
+  busy = true;
+  button.disabled = true;
+  say(msgEl, "Confirm it in your wallet.");
+  try { await work(); say(msgEl, done || ""); } catch (e) { say(msgEl, reason(e), true); }
+  busy = false;
+  button.disabled = false;
+  await refresh();
+}
+
+// State
+async function refresh() {
+  if (!account) return;
+  try {
+    const pos = await pub.readContract({ address: net.skyfloor, abi: skyAbi, functionName: "positionOf", args: [account] });
+    if (!pos.active) await showOpen(); else await showPlan(pos);
+  } catch (e) {
+    say($("#planMsg"), "Couldn't read the chain: " + (e.shortMessage || e.message), true);
+  }
+}
+
+async function showOpen() {
+  $("#openCard").hidden = false;
+  $("#planCard").hidden = true;
+  const asset = net.assets[st.coin];
+  const [agent, view] = await Promise.all([
+    pub.readContract({ address: net.venue, abi: venueAbi, functionName: "isAgent", args: [account, net.skyfloor] }),
+    pub.readContract({ address: net.venue, abi: venueAbi, functionName: "accountView", args: [account, asset] }),
+  ]);
+  lastEquity = Math.max(0, num(view.equity));
+  $("#stepAgent").classList.toggle("done", agent);
+  $("#stepFund").classList.toggle("done", lastEquity > 0);
+  $("#title").textContent = "Open a Skyfloor plan";
+  $("#sub").textContent = "Pick the most you can lose and the leverage to start at. Skyfloor keeps the account above that floor.";
+  $("#figs").innerHTML = "";
+  $("#agentActions").innerHTML = agent ? "" : net.testVenue ? `<button type="button" id="approve">Allow Skyfloor on the test venue</button>` : "";
+  if (!agent && !net.testVenue) $("#agentNote").textContent = "Skyfloor needs permission to place and cancel orders on your Hyperliquid account. It can't withdraw or move funds, and you can revoke it at any time. Approve it on Hyperliquid, then come back.";
+  $("#fundNote").textContent = lastEquity > 0 ? `The account holds ${money(lastEquity)}.` : "The Hyperliquid account is empty.";
+  $("#fundActions").innerHTML = net.testVenue ? `<button type="button" id="addFunds">Add $1,000 of test funds</button>` : "";
+  $("#approve")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("setAgent", [account, net.skyfloor, true], net.venue, venueAbi)));
+  $("#addFunds")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("fund", [account, asset, 1000n * 10n ** 18n], net.venue, venueAbi)));
+  $("#open").disabled = busy || !agent || lastEquity <= 0;
+  planNote();
+}
+
+const WAD = 10n ** 18n;
+const toWad = (x) => BigInt(Math.round(x * 1e6)) * 10n ** 12n;
+$("#open").addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("open", [net.assets[st.coin], st.dir, { maxLoss: toWad(st.maxLoss), startLev: toWad(st.startLev), cap: toWad(st.cap), band: toWad(0.2), lock: st.lock }]), "The plan is open."));
+$("#close").addEventListener("click", (e) => act(e.target, $("#planMsg"), () => send("close", [false]), "The plan is stopped. The position stays as it is."));
+$("#flatten").addEventListener("click", (e) => act(e.target, $("#planMsg"), () => send("close", [true]), "The plan is stopped and the position is being sold."));
+
+async function showPlan(pos) {
+  $("#openCard").hidden = true;
+  $("#planCard").hidden = false;
+  $("#feedCard").hidden = false;
+  const coin = Object.keys(net.assets).find((c) => net.assets[c] === pos.asset) || `asset ${pos.asset}`;
+  const view = await pub.readContract({ address: net.venue, abi: venueAbi, functionName: "accountView", args: [account, pos.asset] });
+  const E = num(view.equity), q = num(view.size), P = num(view.markPx), F = num(pos.floor), top = num(pos.top);
+  const plan = { maxLoss: num(pos.plan.maxLoss), startLev: num(pos.plan.startLev), cap: num(pos.plan.cap), band: num(pos.plan.band), lock: pos.plan.lock };
+  const cush = Math.max(0, E - F), lev = E > 0 ? (Math.abs(q) * P) / E : 0, side = pos.dir > 0 ? "long" : "short";
+  $("#title").textContent = `${coin} ${side}, never below ${money(F)}`;
+  $("#sub").textContent = `Started at ${lv(plan.startLev)}, allowed up to ${lv(plan.cap)} after gains${plan.lock ? ", with gains locked in" : ""}. Skyfloor acts as soon as the market moves.`;
+  const figs = [["Account value", money(E), ""], ["Floor", money(F), plan.lock ? "rises with highs" : "fixed"], ["Cushion", money(cush), E > 0 ? pc(cush / E) + " of the account" : ""], ["Leverage", lv(lev), "cap " + lv(plan.cap)]];
+  $("#figs").innerHTML = figs.map(([a, b, c]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}<small>${esc(c)}</small></dd></div>`).join("");
+  const scale = Math.max(E, F) * 1.05 || 1;
+  $("#alt .fl").style.width = (F / scale) * 100 + "%";
+  $("#alt .cu").style.width = (cush / scale) * 100 + "%";
+  $("#alt").setAttribute("aria-label", `Account ${money(E)}: floor ${money(F)} and cushion ${money(cush)}`);
+  $("#altNote").textContent = q === 0 ? "No position: the plan is out of the market." : `${money(cush)} of cushion above the ${money(F)} floor.`;
+  const t = q === 0 ? { down: null, up: null } : S.triggersAt(E, F, top, q, P, plan, pos.dir, 10);
+  const longPos = q > 0;
+  $("#downLabel").textContent = q === 0 ? "Nothing to trim" : `${longPos ? "Trims" : "Adds"} if ${coin} falls to`;
+  $("#down").textContent = t.down ? `${px(t.down)} (${pct(t.down / P - 1)})` : "";
+  $("#upLabel").textContent = q === 0 ? "" : `${longPos ? (plan.lock ? "Raises the floor or adds" : "Adds") : "Trims"} if it rises to`;
+  $("#up").textContent = t.up ? `${px(t.up)} (${pct(t.up / P - 1)})` : "";
+  $("#posLabel").textContent = q === 0 ? "Position" : `${q > 0 ? "Long" : "Short"} ${coin}`;
+  $("#pos").textContent = q === 0 ? "none" : `${qty(q)} at ${px(P)}, ${money(Math.abs(q) * P)}`;
+  $("#status").textContent = pos.pending !== 0n ? "An order is on its way" : "Watching the market";
+  $("#planTitle").textContent = `Your ${coin} plan`;
+  await feed(coin);
+}
+
+// Activity, from the contract's events
+const times = new Map();
+async function feed(coin) {
+  const events = await pub.getContractEvents({ address: net.skyfloor, abi: skyAbi, args: { account }, fromBlock: BigInt(net.fromBlock || 0) });
+  const recent = events.slice(-60).reverse();
+  await Promise.all([...new Set(recent.map((e) => e.blockNumber))].filter((b) => !times.has(b)).map(async (b) => times.set(b, Number((await pub.getBlock({ blockNumber: b })).timestamp))));
+  $("#feed").innerHTML = recent.map((e) => {
+    const a = e.args, when = new Date((times.get(e.blockNumber) || 0) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    let k = "", head = "", text = "";
+    if (e.eventName === "Opened") { k = "open"; head = "Plan opened"; text = `floor ${money(num(a.floor))} on ${money(num(a.equity))}.`; }
+    else if (e.eventName === "Rebalanced") {
+      const target = num(a.target), expo = num(a.exposure);
+      k = target === 0 ? "land" : target < expo ? "trim" : "add";
+      head = target === 0 ? "Landed on the floor" : target < expo ? "Trimming" : expo === 0 ? "Opening" : "Adding";
+      text = `${a.isBuy ? "buying" : "selling"} ${qty(num(a.size))} ${coin}, toward a ${money(target)} position.`;
+    } else if (e.eventName === "OrderSettled") {
+      k = a.ok ? "fill" : "miss";
+      head = a.ok ? "Filled" : "Order missed its limit";
+      text = a.ok ? `${num(a.filled) >= 0 ? "bought" : "sold"} ${qty(num(a.filled))} ${coin}.` : "Skyfloor will try again on the next reading.";
+    } else if (e.eventName === "FloorRaised") { k = "floor"; head = "Floor raised"; text = `to ${money(num(a.floor))}.`; }
+    else if (e.eventName === "Closed") { k = "close"; head = "Plan stopped"; text = a.flatten ? "and the position sold." : "The position stays."; }
+    return `<li class="k-${k}"><time>${esc(when)}</time><span><b>${esc(head)}</b>: ${esc(text)}</span></li>`;
+  }).join("") || `<li><span>Nothing yet.</span></li>`;
+}
+
+// Start
+try {
+  const res = await fetch("deployments.json");
+  const dep = res.ok ? await res.json() : { networks: [] };
+  const list = Array.isArray(dep.networks) ? dep.networks : [];
+  net = list.find((n) => "#" + n.id === location.hash) || list[0];
+} catch (e) { net = null; }
+if (!net) {
+  $("#net").textContent = "Not deployed yet";
+  $("#title").textContent = "Skyfloor isn't live yet";
+  $("#sub").textContent = "The app opens when Elysium's HyperCore upgrade ships and the contract is deployed. Until then, watch a plan run on replayed prices in the demo.";
+  $("#connect").disabled = true;
+  $("#connectCard").querySelector("p").innerHTML = `Meanwhile, <a href="app.html">watch the demo</a> or <a href="./">try the simulator</a>.`;
+} else {
+  V = await import("./vendor/viem.js");
+  abis();
+  chain = V.defineChain({ id: net.chainId, name: net.name, nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 }, rpcUrls: { default: { http: [net.rpc] } } });
+  pub = V.createPublicClient({ chain, transport: V.http(net.rpc), pollingInterval: 500 });
+  $("#net").textContent = net.name;
+  $("#title").textContent = "Leverage with a floor";
+  $("#where").innerHTML = `Skyfloor contract on ${esc(net.name)}: <span class="addr">${esc(net.skyfloor)}</span>`;
+  paintForm();
+}
+</script>
+</body>
+</html>

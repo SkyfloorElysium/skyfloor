@@ -265,23 +265,25 @@
       return out;
     }
 
-    // Prices at which the rule would next act, holding the position as it is: { down, up } (null if none within 50%).
-    function triggers() {
-      const acts = (px) => {
-        const E = s.E + s.q * (px - s.P), d = decide(E, s.F, s.top, dir * s.q * px, plan, o.minOrder);
-        return d.trade || d.F !== s.F;
-      };
-      const find = (sign) => {
-        let ok = s.P, bad = null;
-        for (let j = 1; j <= 1000; j++) { const px = s.P * (1 + sign * 0.0005 * j); if (acts(px)) { bad = px; break; } ok = px; }
-        if (bad === null) return null;
-        for (let j = 0; j < 40; j++) { const mid = (ok + bad) / 2; if (acts(mid)) bad = mid; else ok = mid; }
-        return bad;
-      };
-      return { down: find(-1), up: find(1) };
-    }
-
+    const triggers = () => triggersAt(s.E, s.F, s.top, s.q, s.P, plan, dir, o.minOrder);
     return { state: s, advance, triggers, done: () => s.i >= N, length: N };
+  }
+
+  // Prices at which the rule would next act, holding a position of q units (signed) worth E at price P:
+  // { down, up }, null when nothing happens within 50%.
+  function triggersAt(E, F, top, q, P, plan, dir, minOrder) {
+    const acts = (px) => {
+      const e = E + q * (px - P), d = decide(e, F, top, dir * q * px, plan, minOrder);
+      return d.trade || d.F !== F;
+    };
+    const find = (sign) => {
+      let ok = P, bad = null;
+      for (let j = 1; j <= 1000; j++) { const px = P * (1 + sign * 0.0005 * j); if (acts(px)) { bad = px; break; } ok = px; }
+      if (bad === null) return null;
+      for (let j = 0; j < 40; j++) { const mid = (ok + bad) / 2; if (acts(mid)) bad = mid; else ok = mid; }
+      return bad;
+    };
+    return { down: find(-1), up: find(1) };
   }
 
   // Block bootstrap. blocksOf cuts a path into whole blocks of `blockMinutes` (each ends on a candle
@@ -364,5 +366,5 @@
     return Math.sqrt(Math.max(0, v) * (1440 / set.minutes));
   }
 
-  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, live, blocksOf, reshuffle, rng, outcome, dailyVol };
+  return { DEFAULTS, PRESETS, CLOSE, HOUR, DAY, LOCK_STEP, decide, buildPath, run, simulate, lastDays, worstMove, landedAt, live, triggersAt, blocksOf, reshuffle, rng, outcome, dailyVol };
 });

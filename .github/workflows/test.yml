@@ -43,3 +43,8 @@ jobs:
         run: |
           npm ci
           npm test
+      - name: App end to end against a local chain
+        run: |
+          npm ci
+          pip install playwright==1.63.0
+          python3 e2e/live.py

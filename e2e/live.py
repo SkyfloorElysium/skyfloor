@@ -1,0 +1,90 @@
+# End-to-end test of the app (site/live.html) against a local chain: connect a wallet, allow
+# Skyfloor, fund, open a plan, see a keeper trim it after a drop, then stop and sell everything.
+# Needs anvil and forge build artifacts (contracts/out), Node with the root devDependencies,
+# Python Playwright and Chrome. Usage: python3 e2e/live.py [screenshot dir]
+import asyncio, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+from playwright.async_api import async_playwright, expect
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
+PORT, WEB = 18645, 18646
+RPC = f"http://127.0.0.1:{PORT}"
+
+def node(*args):
+    out = subprocess.run(["node", os.path.join(ROOT, "e2e", "chain.mjs"), *args], capture_output=True, text=True, timeout=120)
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr)
+    return out.stdout.strip()
+
+SHIM = """
+(() => {
+  const RPC = "%s", USER = "%s";
+  window.ethereum = {
+    on() {}, removeListener() {},
+    async request({ method, params }) {
+      if (method === "eth_requestAccounts" || method === "eth_accounts") return [USER];
+      if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") return null;
+      const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params: params || [] }) });
+      const j = await res.json();
+      if (j.error) { const e = new Error(j.error.message); e.code = j.error.code; e.data = j.error.data; throw e; }
+      return j.result;
+    },
+  };
+})();
+"""
+
+async def main():
+    www = tempfile.mkdtemp()
+    for name in ["live.html", "sim.js", "vendor"]:
+        os.symlink(os.path.join(ROOT, "site", name), os.path.join(www, name))
+    anvil = subprocess.Popen(["anvil", "--port", str(PORT), "--silent"])
+    web = subprocess.Popen([sys.executable, "-m", "http.server", str(WEB)], cwd=www, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1)
+        info = json.loads(node("setup", RPC, os.path.join(www, "deployments.json")))
+        async with async_playwright() as p:
+            b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+            page = await b.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            await page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, content_type="text/css", body=""))
+            await page.add_init_script(SHIM % (RPC, info["user"]))
+            await page.goto(f"http://localhost:{WEB}/live.html", wait_until="networkidle")
+            await expect(page.locator("#net")).to_have_text("Local test chain")
+
+            await page.click("#connect")
+            await expect(page.locator("#openCard")).to_be_visible()
+            await expect(page.locator("#open")).to_be_disabled()
+            await page.click("#approve")
+            await expect(page.locator("#stepAgent")).to_have_class("done")
+            await page.click("#addFunds")
+            await expect(page.locator("#fundNote")).to_contain_text("$1,000")
+            await expect(page.locator("#open")).to_be_enabled()
+            if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-open.png"), full_page=True)
+
+            await page.click("#open")
+            await expect(page.locator("#planCard")).to_be_visible(timeout=10000)
+            await expect(page.locator("#title")).to_have_text("HYPE long, never below $750")
+            await expect(page.locator("#feed")).to_contain_text("Plan opened")
+            await expect(page.locator("#pos")).to_contain_text("50.00 at $40.00")
+
+            node("mark", os.path.join(www, "deployments.json"), "38")
+            assert node("keeper", os.path.join(www, "deployments.json")) == "rebalances 1"
+            await expect(page.locator("#feed")).to_contain_text("Trimming", timeout=10000)
+            await expect(page.locator("#pos")).to_contain_text("31.58 at $38.00", timeout=10000)
+            await expect(page.locator("#down")).to_contain_text("$")
+            if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-plan.png"), full_page=True)
+
+            await page.click("#flatten")
+            await expect(page.locator("#openCard")).to_be_visible(timeout=10000)
+            await expect(page.locator("#title")).to_have_text("Open a Skyfloor plan")
+            assert not errors, errors
+            print("e2e: connect, allow, fund, open, trim, stop: all passed")
+            await b.close()
+    finally:
+        web.terminate()
+        anvil.terminate()
+        shutil.rmtree(www, ignore_errors=True)
+
+asyncio.run(main())
