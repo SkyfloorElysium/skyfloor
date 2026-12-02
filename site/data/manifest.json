@@ -1,0 +1,105 @@
+{
+ "generatedAt": "2026-12-02T18:29:24.737Z",
+ "coins": [
+  "HYPE",
+  "BTC",
+  "ETH",
+  "SOL"
+ ],
+ "maxLeverage": {
+  "BTC": 40,
+  "ETH": 25,
+  "SOL": 20,
+  "HYPE": 10
+ },
+ "sets": {
+  "HYPE-5m": {
+   "count": 2016,
+   "from": 29927185,
+   "to": 29937260,
+   "gaps": 0
+  },
+  "HYPE-15m": {
+   "count": 2880,
+   "from": 29894055,
+   "to": 29937240,
+   "gaps": 0
+  },
+  "HYPE-1h": {
+   "count": 4320,
+   "from": 29678040,
+   "to": 29937180,
+   "gaps": 0
+  },
+  "HYPE-funding": {
+   "count": 4344,
+   "meanHourly": 0.000011921565561693645
+  },
+  "BTC-5m": {
+   "count": 2016,
+   "from": 29927185,
+   "to": 29937260,
+   "gaps": 0
+  },
+  "BTC-15m": {
+   "count": 2880,
+   "from": 29894055,
+   "to": 29937240,
+   "gaps": 0
+  },
+  "BTC-1h": {
+   "count": 4320,
+   "from": 29678040,
+   "to": 29937180,
+   "gaps": 0
+  },
+  "BTC-funding": {
+   "count": 4344,
+   "meanHourly": 0.00000915527569060728
+  },
+  "ETH-5m": {
+   "count": 2016,
+   "from": 29927185,
+   "to": 29937260,
+   "gaps": 0
+  },
+  "ETH-15m": {
+   "count": 2880,
+   "from": 29894055,
+   "to": 29937240,
+   "gaps": 0
+  },
+  "ETH-1h": {
+   "count": 4320,
+   "from": 29678040,
+   "to": 29937180,
+   "gaps": 0
+  },
+  "ETH-funding": {
+   "count": 4344,
+   "meanHourly": 0.000008202778775321885
+  },
+  "SOL-5m": {
+   "count": 2016,
+   "from": 29927185,
+   "to": 29937260,
+   "gaps": 0
+  },
+  "SOL-15m": {
+   "count": 2880,
+   "from": 29894055,
+   "to": 29937240,
+   "gaps": 0
+  },
+  "SOL-1h": {
+   "count": 4320,
+   "from": 29678040,
+   "to": 29937180,
+   "gaps": 0
+  },
+  "SOL-funding": {
+   "count": 4344,
+   "meanHourly": 0.000005639729442909583
+  }
+ }
+}
