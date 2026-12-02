@@ -1,0 +1,42 @@
+name: Paper test
+
+# Advances the live paper test every six hours: appends Hyperliquid's latest 5-minute candles and funding
+# to site/data/paper, recomputes the results from the start, commits them and republishes the site.
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: paper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Add the latest prices and recompute
+        run: node tools/paper.mjs site/data/paper
+      - name: Check the runner
+        run: node --test test/paper.test.mjs
+      - name: Commit the results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/paper
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "Paper test: prices through $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+      - name: Republish the site
+        run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

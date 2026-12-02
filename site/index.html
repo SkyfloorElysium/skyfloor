@@ -297,7 +297,16 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band alt" id="speed">
+<section class="band alt" id="paper" aria-labelledby="paperTitle">
+  <div class="wrap">
+    <h2 id="paperTitle">Running live on Hyperliquid prices</h2>
+    <p class="lede" style="margin-top:12px" id="paperLede">Every plan below started with $1,000 at the same moment and runs on Hyperliquid's live prices from then on, with the same fees and real hourly funding as the simulator. The settings were fixed before the start; nothing is fitted afterwards. It updates every six hours, with no money at stake.</p>
+    <div class="scroll"><table id="paperTable" class="stack"></table></div>
+    <p class="note" style="margin-top:12px" id="paperNote"></p>
+  </div>
+</section>
+
+<section class="band" id="speed">
   <div class="wrap">
     <h2 id="speedTitle">Speed decides whether the floor holds</h2>
     <p class="lede" style="margin-top:12px" id="speedLede">The same setup, checking the market at three speeds. A floor only holds if Skyfloor trims the position before a drop eats the cushion.</p>
@@ -305,7 +314,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="versus">
+<section class="band alt" id="versus">
   <div class="wrap">
     <h2>Why not a stop-loss, or options?</h2>
     <div class="why">
@@ -316,7 +325,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band alt" id="elysium">
+<section class="band" id="elysium">
   <div class="wrap">
     <h2>It runs on Elysium because the floor needs a fast, trustless hand</h2>
     <div class="why">
@@ -327,7 +336,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="limits">
+<section class="band alt" id="limits">
   <div class="wrap">
     <h2>What this simulation can't tell you</h2>
     <ul id="limitsList">
@@ -865,6 +874,47 @@ function renderTable() {
   $("#costNote").textContent = `Every trade pays ${pc(st.cost, 3)} for Hyperliquid's taker fee and slippage. Skyfloor's own fee is ${pc(st.fee, 3)} of each trade it makes, an assumption until it launches. Funding uses Hyperliquid's real hourly rates; a plus sign means the position was paid.`;
 }
 
+// The live paper test: results.json from tools/paper.mjs, refreshed every six hours
+function renderPaper(r) {
+  const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }) + " UTC";
+  $("#paperTitle").textContent = `Running live since ${when(r.start)}`;
+  if (!r.plans || !r.plans.length) {
+    $("#paperTable").hidden = true;
+    $("#paperNote").textContent = "The first results come with the next update.";
+    return;
+  }
+  const hours = (Date.parse(r.through) - Date.parse(r.start)) / 3.6e6;
+  const span = hours < 48 ? `${Math.round(hours)} hours` : `${Math.round(hours / 24)} days`;
+  const head = ["", "Skyfloor now", "Its floor", "Its lowest", "Plain", "With a stop", "1×", "Skyfloor trades"];
+  const cell = (x) => `${whole(x.end)} (${pct(x.end / 1000 - 1, 1)})`;
+  $("#paperTable").hidden = false;
+  $("#paperTable").innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>` + r.plans.map((p) => {
+    const L = lv(p.startLev), side = p.dir > 0 ? "long" : "short";
+    const cells = [
+      cell(p.sky) + (p.sky.out ? ", out at the floor" : ""),
+      whole(p.sky.floor),
+      whole(p.sky.low),
+      `${L}: ${cell(p.plain)}${p.plain.liquidated ? ", liquidated" : ""}`,
+      `${cell(p.stop)}${p.stop.stopped ? ", stopped out" : ""}`,
+      cell(p.one),
+      nf0.format(p.sky.trades),
+    ];
+    return `<tr><td><i style="${swatch({ color: "var(--sf)" })}"></i>${esc(`${p.coin} ${side}, ${p.name}`)}</td>${cells.map((c, j) => `<td data-l="${esc(head[j + 1])}">${esc(c)}</td>`).join("")}</tr>`;
+  }).join("") + "</tbody>";
+  $("#paperNote").textContent = `After ${span}, through ${when(r.through)}. "Plain" is the same starting leverage held without changes; "with a stop" is that position with a stop at Skyfloor's floor. A few hours say little: the point is to watch it over weeks.`;
+}
+async function loadPaper() {
+  if (window.SKYFLOOR_DATA) { $("#paper").hidden = true; return; } // one-file builds carry no live results
+  try {
+    const res = await fetch("data/paper/results.json", { cache: "no-cache" });
+    if (!res.ok) throw new Error(res.status);
+    renderPaper(await res.json());
+  } catch {
+    $("#paperTable").hidden = true;
+    $("#paperNote").textContent = "The live results didn't load. Try reloading the page.";
+  }
+}
+
 // How it works: the steps in this setup's numbers, and what a straight-line move does to it
 const times = (m) => String(+m.toFixed(2));
 function renderSteps() {
@@ -1166,6 +1216,7 @@ ro.observe($("#fig"));
 new ResizeObserver(() => drawPay()).observe($("#payFig"));
 paintControls();
 renderSteps(); payCurves(); setMove(payAt * 100);
+loadPaper();
 update();
 }
 </script>

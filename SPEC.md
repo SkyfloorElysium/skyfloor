@@ -87,6 +87,10 @@ Still missing, and assumed in `IElysiumLane.sol` until it is out:
 - how a contract reads the block stamp on market data
 - whether builder codes ride along with lane orders
 
+## Live paper test
+
+Before money is at stake, the strategy runs forward on live prices. `site/data/paper/config.json` fixes the plans (Careful, Balanced and Bold longs and a Balanced short, on HYPE, BTC, ETH and SOL) and the start, Dec 2, 2026 at 21:00 UTC; nothing in it changes afterwards. Every six hours a workflow appends Hyperliquid's latest 5-minute candles and hourly funding, recomputes every plan from the start through the simulator's engine, with plain leverage, a stop at the floor and 1x beside each, and republishes the site. Unlike the backtest, nothing about these plans was chosen after seeing the prices they run on.
+
 ## Next
 
 1. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
