@@ -152,9 +152,9 @@ contract PrecompileStub {
     }
 }
 
-/// @notice Elysium's trading lane as IElysiumLane guesses it: apps bound to accounts send CoreWriter
-///         actions, and the test decides when each one reaches HyperCore and whether its result
-///         comes back.
+/// @notice Elysium's trading lane as IElysiumLane guesses it: a contract binds one HyperCore account and
+///         sends CoreWriter actions for it, and the test decides when each one reaches HyperCore and
+///         whether its result comes back.
 contract MockLane is IElysiumLane {
     struct Intent {
         address app;
@@ -169,7 +169,8 @@ contract MockLane is IElysiumLane {
     }
 
     MockHyperCore public immutable hc;
-    mapping(address => mapping(address => bool)) public isBound;
+    mapping(address => address) public boundAccount; // app => HyperCore account
+    mapping(address => address) public registrarOf; // app => who signs its intents
     mapping(address => uint256) public escrow;
     mapping(uint64 => Intent) public intents;
     mapping(uint64 => bytes) public actions;
@@ -179,12 +180,19 @@ contract MockLane is IElysiumLane {
         hc = hc_;
     }
 
-    function bind(address app, address user, bool on) external {
-        isBound[app][user] = on;
+    function bind(address account, address registrar) external {
+        boundAccount[msg.sender] = account;
+        registrarOf[msg.sender] = registrar;
     }
 
-    function sendIntent(address user, bytes calldata action) external returns (uint64 nonce) {
-        require(isBound[msg.sender][user], "not bound");
+    /// The binding lapses, as if the provider dropped it.
+    function unbind(address app) external {
+        boundAccount[app] = address(0);
+    }
+
+    function sendIntent(bytes calldata action) external returns (uint64 nonce) {
+        address user = boundAccount[msg.sender];
+        require(user != address(0), "not bound");
         require(action.length == 4 + 7 * 32, "bad length");
         require(uint8(action[0]) == 1 && uint24(bytes3(action[1:4])) == 1, "not a limit order");
         nonce = ++lastNonce;
@@ -211,7 +219,7 @@ contract MockLane is IElysiumLane {
         _execute(nonce);
     }
 
-    /// Delivers a result as the lane would, including repeats.
+    /// Delivers a result to the contract that sent the intent, as the lane would, including repeats.
     function report(uint64 nonce, bool ok, int64 filled) public {
         IElysiumLaneCallback(intents[nonce].app).onIntentResult(nonce, ok, filled);
     }

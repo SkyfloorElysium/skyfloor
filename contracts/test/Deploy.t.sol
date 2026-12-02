@@ -10,12 +10,14 @@ contract DeployTest is Test {
     function test_DeploysAVenueFixedToTheSkyfloorAfterIt() public {
         vm.setEnv("ELYSIUM_LANE", vm.toString(address(0x1A1E)));
         vm.setEnv("ELYSIUM_DATA", vm.toString(address(0xDA7A)));
+        vm.setEnv("ELYSIUM_REGISTRAR", vm.toString(address(0x5161)));
         Skyfloor sky = new Deploy().run();
         ElysiumVenue venue = ElysiumVenue(address(sky.venue()));
         assertEq(venue.trader(), address(sky));
         assertEq(address(venue.lane()), address(0x1A1E));
         assertEq(address(venue.data()), address(0xDA7A));
         assertEq(venue.core(), address(0x800));
+        assertEq(venue.registrar(), address(0x5161));
         assertEq(sky.minOrder(), 11e18);
         assertEq(sky.orderTimeout(), 3);
     }

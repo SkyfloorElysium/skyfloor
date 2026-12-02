@@ -13,6 +13,7 @@ import {IElysiumLane, IElysiumData} from "../src/elysium/IElysiumLane.sol";
 ///   SKYFLOOR_VENUE            an existing IVenue adapter (optional)
 ///   ELYSIUM_LANE              Elysium's trading lane, the ElysiumCoreWriter predeploy (without SKYFLOOR_VENUE)
 ///   ELYSIUM_DATA              what stamps HyperCore data with its block (without SKYFLOOR_VENUE)
+///   ELYSIUM_REGISTRAR         who signs intents for new links: Kinetiq's signing service or your own (without SKYFLOOR_VENUE)
 ///   ELYSIUM_CORE              base address of the HyperCore read precompiles (default 0x...0800)
 ///   SKYFLOOR_MIN_ORDER        smallest order in USD, 18 decimals (default 11e18: Hyperliquid's $10
 ///                             minimum, plus room for rounding down to the lot)
@@ -39,7 +40,8 @@ contract Deploy is Script {
                     IElysiumLane(vm.envAddress("ELYSIUM_LANE")),
                     IElysiumData(vm.envAddress("ELYSIUM_DATA")),
                     vm.envOr("ELYSIUM_CORE", address(0x800)),
-                    next
+                    next,
+                    vm.envAddress("ELYSIUM_REGISTRAR")
                 )
             );
             console.log("ElysiumVenue deployed at", venue);

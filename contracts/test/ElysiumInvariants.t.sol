@@ -144,13 +144,14 @@ contract ElysiumInvariantsTest is Test {
         MockLane lane = new MockLane(hc);
         MockClock clock = new MockClock();
         address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        venue = new ElysiumVenue(lane, clock, address(0x800), next);
+        venue = new ElysiumVenue(lane, clock, address(0x800), next, address(0x5161));
         sky = new Skyfloor(venue, 11e18, 0.01e18, 0.05e18, 5, 3);
         hc.list(159, 2, 400_000);
         hc.fund(USER, 1000e6);
         hc.setFeeRate(0.0008e18);
         clock.set(1, uint64(vm.getBlockTimestamp()) * 1000);
-        lane.bind(address(venue), USER, true);
+        vm.prank(USER);
+        venue.link();
         vm.prank(USER);
         sky.open(159, 1, SkyfloorMath.Plan({maxLoss: 0.25e18, startLev: 2e18, cap: 3e18, band: 0.2e18, lock: true}));
         h = new ElysiumHandler(hc, lane, clock, venue, sky);

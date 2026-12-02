@@ -5,17 +5,19 @@ import {IVenue, IVenueCallback} from "../IVenue.sol";
 import {HLFormat} from "../HLFormat.sol";
 import {CoreActions} from "./CoreActions.sol";
 import {CoreRead} from "./CoreRead.sol";
-import {IElysiumLane, IElysiumLaneCallback, IElysiumData} from "./IElysiumLane.sol";
+import {IElysiumLane, IElysiumData} from "./IElysiumLane.sol";
+import {ElysiumLink, ILinkOwner} from "./ElysiumLink.sol";
 
 /// @title ElysiumVenue
 /// @notice Connects Skyfloor to a user's own Hyperliquid account through Elysium. It reads the account
-///         from HyperCore's data precompiles, sends Skyfloor's orders through Elysium's trading lane as
-///         immediate-or-cancel limit orders in Hyperliquid's tick and lot sizes, and passes each result
-///         back. It serves one trader contract, fixed at deployment, and has no owner.
+///         from HyperCore's data precompiles, sends Skyfloor's orders as immediate-or-cancel limit orders in
+///         Hyperliquid's tick and lot sizes, and passes each result back. Orders go out through the user's
+///         own ElysiumLink, which the user deploys once with link(). The venue serves one trader contract,
+///         fixed at deployment, and has no owner.
 /// @dev Main-dex perps only. Amounts on the IVenue side use 18 decimals; HyperCore uses its own units:
 ///      account value in USD x 1e6, sizes in size x 10^szDecimals, mark prices in price x
 ///      10^(6 - szDecimals), and order prices and sizes in value x 1e8.
-contract ElysiumVenue is IVenue, IElysiumLaneCallback {
+contract ElysiumVenue is IVenue, ILinkOwner {
     uint32 internal constant MAX_PERP = 10_000; // ids from here up are spot pairs and builder-deployed perps
     uint8 internal constant MAX_SZ_DECIMALS = 6;
     uint256 internal constant WAD_TO_CORE = 1e10; // 18 decimals to HyperCore's 1e8 order units
@@ -29,9 +31,12 @@ contract ElysiumVenue is IVenue, IElysiumLaneCallback {
     IElysiumData public immutable data;
     address public immutable core; // base address of the HyperCore read precompiles
     address public immutable trader; // the one contract allowed to place orders
+    address public immutable registrar; // signs intents for new links; each user can switch theirs
 
-    mapping(uint64 => Order) public orders; // by lane nonce
+    mapping(address => ElysiumLink) public linkOf; // HyperCore account => its link
+    mapping(address => mapping(uint64 => Order)) public orders; // link => lane nonce => order
 
+    event Linked(address indexed account, address link);
     event OrderSent(
         address indexed account,
         uint128 indexed cloid,
@@ -42,10 +47,12 @@ contract ElysiumVenue is IVenue, IElysiumLaneCallback {
         uint64 limitPx,
         bool reduceOnly
     );
-    event OrderResult(uint128 indexed cloid, uint64 nonce, bool ok, int256 filled);
+    event OrderResult(address indexed account, uint128 indexed cloid, uint64 nonce, bool ok, int256 filled);
 
     error NotTrader();
-    error NotLane();
+    error NotLink();
+    error NotLinked();
+    error AlreadyLinked();
     error NotBound();
     error UnsupportedAsset();
     error IsolatedMargin();
@@ -53,13 +60,31 @@ contract ElysiumVenue is IVenue, IElysiumLaneCallback {
     error OrderTooLarge();
     error DuplicateNonce();
 
-    constructor(IElysiumLane lane_, IElysiumData data_, address core_, address trader_) {
+    constructor(IElysiumLane lane_, IElysiumData data_, address core_, address trader_, address registrar_) {
         require(address(lane_) != address(0) && address(data_) != address(0) && core_ != address(0));
-        require(trader_ != address(0));
+        require(trader_ != address(0) && registrar_ != address(0));
         lane = lane_;
         data = data_;
         core = core_;
         trader = trader_;
+        registrar = registrar_;
+    }
+
+    /// @notice Gives the caller's HyperCore account its link to Elysium's lane, bound to the default
+    ///         registrar. HYPE sent along goes to the link's escrow for order results.
+    function link() external payable returns (ElysiumLink l) {
+        if (address(linkOf[msg.sender]) != address(0)) revert AlreadyLinked();
+        l = new ElysiumLink{salt: _salt(msg.sender)}(lane, msg.sender, registrar);
+        linkOf[msg.sender] = l;
+        if (msg.value > 0) l.fundResults{value: msg.value}();
+        emit Linked(msg.sender, address(l));
+    }
+
+    /// @notice Where `account`'s link is, or will be once it calls link().
+    function linkAddress(address account) external view returns (address) {
+        // forge-lint: disable-next-line(asm-keccak256)
+        bytes32 code = keccak256(abi.encodePacked(type(ElysiumLink).creationCode, abi.encode(lane, account, registrar)));
+        return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), _salt(account), code)))));
     }
 
     /// @inheritdoc IVenue
@@ -77,8 +102,10 @@ contract ElysiumVenue is IVenue, IElysiumLaneCallback {
     }
 
     /// @inheritdoc IVenue
+    /// @dev True once the account has a link and the lane still has it bound.
     function isAgent(address account, address agent) external view returns (bool) {
-        return agent == trader && lane.isBound(address(this), account);
+        ElysiumLink l = linkOf[account];
+        return agent == trader && address(l) != address(0) && l.bound();
     }
 
     /// @inheritdoc IVenue
@@ -94,7 +121,9 @@ contract ElysiumVenue is IVenue, IElysiumLaneCallback {
         uint128 cloid
     ) external {
         if (msg.sender != trader) revert NotTrader();
-        if (!lane.isBound(address(this), account)) revert NotBound();
+        ElysiumLink l = linkOf[account];
+        if (address(l) == address(0)) revert NotLinked();
+        if (!l.bound()) revert NotBound();
         uint8 szDecimals = _szDecimals(asset);
         uint256 sz = HLFormat.size(size, szDecimals) / WAD_TO_CORE;
         uint256 px = HLFormat.price(limitPx, szDecimals, !isBuy) / WAD_TO_CORE;
@@ -105,35 +134,34 @@ contract ElysiumVenue is IVenue, IElysiumLaneCallback {
 
         bytes memory action =
             CoreActions.limitOrder(asset, isBuy, px64, sz64, reduceOnly, CoreActions.TIF_IOC, coreCloid(cloid));
-        uint64 nonce = lane.sendIntent(account, action);
-        if (orders[nonce].cloid != 0) revert DuplicateNonce();
-        orders[nonce] = Order({cloid: cloid, szDecimals: szDecimals});
+        uint64 nonce = l.send(action);
+        mapping(uint64 => Order) storage sent = orders[address(l)];
+        if (sent[nonce].cloid != 0) revert DuplicateNonce();
+        sent[nonce] = Order({cloid: cloid, szDecimals: szDecimals});
         emit OrderSent(account, cloid, nonce, asset, isBuy, sz64, px64, reduceOnly);
     }
 
-    /// @inheritdoc IElysiumLaneCallback
-    /// @dev Passes the result to the trader once; a result for an unknown or already reported intent
-    ///      is ignored.
-    function onIntentResult(uint64 nonce, bool ok, int64 filledSz) external {
-        if (msg.sender != address(lane)) revert NotLane();
-        Order memory o = orders[nonce];
+    /// @inheritdoc ILinkOwner
+    /// @dev Only `account`'s own link. Passes the result to the trader once; a result for an unknown or
+    ///      already reported intent is ignored.
+    function onLinkResult(address account, uint64 nonce, bool ok, int64 filledSz) external {
+        if (msg.sender != address(linkOf[account])) revert NotLink();
+        Order memory o = orders[msg.sender][nonce];
         if (o.cloid == 0) return;
-        delete orders[nonce];
+        delete orders[msg.sender][nonce];
         int256 filled = int256(filledSz) * int256(10 ** (18 - o.szDecimals));
-        emit OrderResult(o.cloid, nonce, ok, filled);
+        emit OrderResult(account, o.cloid, nonce, ok, filled);
         IVenueCallback(trader).onOrderResult(o.cloid, ok, filled);
-    }
-
-    /// @notice Adds HYPE to this venue's escrow on the lane, which pays for order results. Anyone may
-    ///         top it up; without it, results don't come back and the trader falls back on its timeout.
-    function fundResults() external payable {
-        lane.depositEscrow{value: msg.value}(address(this));
     }
 
     /// @notice The client order id HyperCore sees for the trader's order `cloid`. It is derived from
     ///         this venue's address, so it can't clash with ids other apps use on the same account.
     function coreCloid(uint128 cloid) public view returns (uint128) {
         return uint128(uint256(keccak256(abi.encode(address(this), cloid))));
+    }
+
+    function _salt(address account) internal pure returns (bytes32) {
+        return bytes32(uint256(uint160(account)));
     }
 
     function _szDecimals(uint32 asset) internal view returns (uint8 szDecimals) {

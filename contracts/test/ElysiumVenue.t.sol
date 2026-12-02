@@ -6,6 +6,7 @@ import {Skyfloor} from "../src/Skyfloor.sol";
 import {SkyfloorMath} from "../src/SkyfloorMath.sol";
 import {IVenue} from "../src/IVenue.sol";
 import {ElysiumVenue} from "../src/elysium/ElysiumVenue.sol";
+import {ElysiumLink} from "../src/elysium/ElysiumLink.sol";
 import {CoreActions} from "../src/elysium/CoreActions.sol";
 import {CoreRead} from "../src/elysium/CoreRead.sol";
 import {MockHyperCore, PrecompileStub, MockLane, MockClock} from "./mocks/MockHyperCore.sol";
@@ -16,6 +17,7 @@ contract ElysiumVenueTest is Test {
     uint32 constant HYPE = 159; // szDecimals 2: prices carry 4 decimals
     address constant ALICE = address(0xA11CE);
     address constant BOB = address(0xB0B);
+    address constant REGISTRAR = address(0x5161);
 
     MockHyperCore hc;
     MockLane lane;
@@ -36,7 +38,7 @@ contract ElysiumVenueTest is Test {
         // The venue serves one trader, fixed at deployment, and the trader takes the venue: deploy the
         // venue for the address Skyfloor will get next.
         address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        venue = new ElysiumVenue(lane, clock, CORE, next);
+        venue = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR);
         sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3);
         assertEq(address(sky), next);
 
@@ -62,8 +64,13 @@ contract ElysiumVenueTest is Test {
         return SkyfloorMath.Plan({maxLoss: 0.25e18, startLev: 2e18, cap: 3e18, band: 0.2e18, lock: false});
     }
 
+    function linkAlice() internal returns (ElysiumLink) {
+        vm.prank(ALICE);
+        return venue.link();
+    }
+
     function openAlice() internal {
-        lane.bind(address(venue), ALICE, true);
+        linkAlice();
         vm.prank(ALICE);
         sky.open(HYPE, 1, balanced());
     }
@@ -103,7 +110,7 @@ contract ElysiumVenueTest is Test {
     }
 
     function test_OrdersGoOutInLotsTicksAndCoreUnits() public {
-        lane.bind(address(venue), ALICE, true);
+        ElysiumLink l = linkAlice();
         vm.startPrank(address(sky));
         venue.placeOrder(ALICE, HYPE, true, 1.234567891e18, 38.1234567e18, false, 5);
         venue.placeOrder(ALICE, HYPE, false, 1.234567891e18, 38.1234567e18, true, 6);
@@ -128,13 +135,14 @@ contract ElysiumVenueTest is Test {
         MockLane.Intent memory btc = intent(3);
         assertEq(btc.sz, 0.01234e8, "down to the 0.00001 BTC lot");
         assertEq(btc.limitPx, 98_765e8, "a whole dollar above $10,000");
-        (uint128 cloid, uint8 szDecimals) = venue.orders(3);
+        assertEq(btc.app, address(l), "sent by Alice's own link");
+        (uint128 cloid, uint8 szDecimals) = venue.orders(address(l), 3);
         assertEq(cloid, 9);
         assertEq(szDecimals, 5);
     }
 
     function test_AnOrderUnderOneLotIsRefused() public {
-        lane.bind(address(venue), ALICE, true);
+        linkAlice();
         vm.prank(address(sky));
         vm.expectRevert(ElysiumVenue.OrderTooSmall.selector);
         venue.placeOrder(ALICE, HYPE, true, 0.009e18, 40e18, false, 1);
@@ -143,26 +151,91 @@ contract ElysiumVenueTest is Test {
     // ---- who may do what
 
     function test_OnlyTheTraderPlacesOrders() public {
-        lane.bind(address(venue), ALICE, true);
+        linkAlice();
         vm.expectRevert(ElysiumVenue.NotTrader.selector);
         venue.placeOrder(ALICE, HYPE, true, 1e18, 40e18, false, 1);
     }
 
-    function test_TheAccountMustBeBoundToThisVenue() public {
-        assertFalse(venue.isAgent(ALICE, address(sky)));
-        vm.prank(address(sky));
-        vm.expectRevert(ElysiumVenue.NotBound.selector);
-        venue.placeOrder(ALICE, HYPE, true, 1e18, 40e18, false, 1);
+    function test_ALinkIsWhereTheVenueSaysAndBindsOnlyItsOwner() public {
+        address expected = venue.linkAddress(ALICE);
+        vm.deal(ALICE, 1 ether);
+        vm.prank(ALICE);
+        ElysiumLink l = venue.link{value: 0.1 ether}();
+        assertEq(address(l), expected);
+        assertEq(address(venue.linkOf(ALICE)), expected);
+        assertEq(l.account(), ALICE);
+        assertEq(l.venue(), address(venue));
+        assertEq(lane.boundAccount(address(l)), ALICE);
+        assertEq(lane.registrarOf(address(l)), REGISTRAR);
+        assertEq(lane.escrow(address(l)), 0.1 ether, "HYPE sent along pays for results");
+        assertTrue(l.bound());
 
-        lane.bind(address(venue), ALICE, true);
-        assertTrue(venue.isAgent(ALICE, address(sky)));
-        assertFalse(venue.isAgent(ALICE, address(0xBAD)), "only the trader");
-        assertFalse(venue.isAgent(BOB, address(sky)));
+        vm.prank(ALICE);
+        vm.expectRevert(ElysiumVenue.AlreadyLinked.selector);
+        venue.link();
+        assertTrue(venue.linkAddress(BOB) != expected, "every account gets its own");
     }
 
-    function test_OnlyTheLaneReportsResults() public {
-        vm.expectRevert(ElysiumVenue.NotLane.selector);
-        venue.onIntentResult(1, true, 100);
+    function test_TheAccountMustBeLinked() public {
+        assertFalse(venue.isAgent(ALICE, address(sky)));
+        vm.prank(address(sky));
+        vm.expectRevert(ElysiumVenue.NotLinked.selector);
+        venue.placeOrder(ALICE, HYPE, true, 1e18, 40e18, false, 1);
+
+        linkAlice();
+        assertTrue(venue.isAgent(ALICE, address(sky)));
+        assertFalse(venue.isAgent(ALICE, address(0xBAD)), "only the trader");
+        assertFalse(venue.isAgent(BOB, address(sky)), "Bob has no link");
+    }
+
+    function test_ALapsedBindingStopsOrdersButNotTheExit() public {
+        openAlice();
+        lane.settle(1);
+        lane.unbind(address(venue.linkOf(ALICE)));
+        assertFalse(venue.isAgent(ALICE, address(sky)));
+        move(380_000);
+        vm.expectRevert(ElysiumVenue.NotBound.selector);
+        sky.rebalance(ALICE);
+        vm.prank(ALICE);
+        sky.close(false); // the plan can always be stopped; the position is then the owner's to manage
+        assertFalse(sky.positionOf(ALICE).active);
+    }
+
+    function test_OnlyTheOwnerSwitchesTheRegistrar() public {
+        ElysiumLink l = linkAlice();
+        vm.expectRevert(ElysiumLink.NotAccount.selector);
+        l.rebind(address(0xE5E));
+        vm.prank(ALICE);
+        l.rebind(address(0x0A7));
+        assertEq(lane.registrarOf(address(l)), address(0x0A7));
+        assertEq(lane.boundAccount(address(l)), ALICE, "still Alice's account");
+    }
+
+    function test_OnlyTheVenueSendsThroughALink() public {
+        ElysiumLink l = linkAlice();
+        vm.expectRevert(ElysiumLink.NotVenue.selector);
+        l.send(CoreActions.limitOrder(HYPE, true, 40e8, 1e8, false, CoreActions.TIF_IOC, 0));
+        vm.prank(ALICE);
+        vm.expectRevert(ElysiumLink.NotVenue.selector);
+        l.send(CoreActions.limitOrder(HYPE, true, 40e8, 1e8, false, CoreActions.TIF_IOC, 0));
+    }
+
+    function test_OnlyTheLaneReportsToALinkAndOnlyTheLinkToTheVenue() public {
+        ElysiumLink l = linkAlice();
+        vm.expectRevert(ElysiumLink.NotLane.selector);
+        l.onIntentResult(1, true, 100);
+
+        vm.expectRevert(ElysiumVenue.NotLink.selector);
+        venue.onLinkResult(ALICE, 1, true, 100);
+        vm.prank(ALICE);
+        vm.expectRevert(ElysiumVenue.NotLink.selector);
+        venue.onLinkResult(ALICE, 1, true, 100);
+
+        vm.prank(BOB);
+        ElysiumLink bobs = venue.link();
+        vm.prank(address(bobs));
+        vm.expectRevert(ElysiumVenue.NotLink.selector);
+        venue.onLinkResult(ALICE, 1, true, 100); // Bob's link can't report for Alice
     }
 
     // ---- reads that must fail
@@ -241,13 +314,14 @@ contract ElysiumVenueTest is Test {
         assertApproxEqAbs(uint256(acct(ALICE).size) * 38, 1200e18, 0.38e18, "$1,200, within one lot");
     }
 
-    function test_FundingResultsGoesToTheLaneEscrow() public {
-        venue.fundResults{value: 1 ether}();
-        assertEq(lane.escrow(address(venue)), 1 ether);
+    function test_AnyoneCanTopUpALinksResults() public {
+        ElysiumLink l = linkAlice();
+        l.fundResults{value: 1 ether}();
+        assertEq(lane.escrow(address(l)), 1 ether);
     }
 
     function test_CoreCloidsAreUniquePerVenue() public {
-        ElysiumVenue other = new ElysiumVenue(lane, clock, CORE, address(1));
+        ElysiumVenue other = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR);
         assertTrue(venue.coreCloid(1) != other.coreCloid(1));
         assertTrue(venue.coreCloid(1) != venue.coreCloid(2));
         assertEq(venue.coreCloid(1), venue.coreCloid(1));
