@@ -6,8 +6,10 @@
 //   FROM_BLOCK        the block the contract was deployed in (default 0)
 //   CHAIN_ID          default 99901 (Elysium)
 //   INTERVAL_MS       time between rounds, default 200
+//   HEALTH_PORT       serve GET /health on this port (off when unset)
 //   TIP_GWEI          priority fee for rebalances (default: let the node suggest one)
 //   PROTECT_TIP_GWEI  priority fee for rebalances that cut risk, so they land first in a busy block
+import { createServer } from "node:http";
 import { createPublicClient, createWalletClient, defineChain, getAddress, http, parseGwei } from "viem";
 import { nonceManager, privateKeyToAccount } from "viem/accounts";
 import { createKeeper } from "./keeper.js";
@@ -43,14 +45,29 @@ const keeper = createKeeper({
 });
 
 const interval = Number(process.env.INTERVAL_MS || 200);
+const health = { startedAt: new Date().toISOString(), lastRound: null, lastError: null, errorStreak: 0, rebalances: 0 };
+if (process.env.HEALTH_PORT) {
+  // 200 while rounds keep succeeding, 503 once they have failed for a while or stopped.
+  createServer((req, res) => {
+    if (req.url !== "/health") { res.writeHead(404).end(); return; }
+    const age = health.lastRound ? (Date.now() - Date.parse(health.lastRound)) / 1000 : Infinity;
+    const ok = age < 30 && health.errorStreak < 25;
+    res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok, plans: keeper.accounts.size, inFlight: keeper.inFlight.size, ...health }));
+  }).listen(Number(process.env.HEALTH_PORT));
+}
 let running = true;
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { running = false; });
 console.log(`Skyfloor keeper ${account.address} watching ${process.env.SKYFLOOR_ADDRESS} on chain ${chain.id}`);
 while (running) {
   try {
-    await keeper.tick();
+    health.rebalances += (await keeper.tick()).length;
+    health.lastRound = new Date().toISOString();
+    health.errorStreak = 0;
   } catch (e) {
-    console.error(new Date().toISOString(), "round failed", e.shortMessage || e.message);
+    health.lastError = e.shortMessage || e.message;
+    health.errorStreak++;
+    console.error(new Date().toISOString(), "round failed", health.lastError);
   }
   await new Promise((r) => setTimeout(r, interval));
 }
