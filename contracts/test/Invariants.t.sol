@@ -61,6 +61,15 @@ contract Handler is Test {
         _track();
     }
 
+    /// The market moves and the waiting orders fill, but their results are lost on the way back.
+    function lostResult(uint256 seed) external {
+        _move(seed);
+        uint256 n = venue.queued();
+        for (; settled < n; settled++) venue.settleSilently(settled);
+        _keeper();
+        _track();
+    }
+
     /// The lane delivers the result of an order it already answered once more.
     function repeatResult() external {
         if (lastSettled == 0) return;

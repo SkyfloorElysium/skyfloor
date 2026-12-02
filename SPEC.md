@@ -42,7 +42,7 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 
 ## Invariant tests
 
-`contracts/test/Invariants.t.sol` drives a plan through random sequences: the market moving 0.2% a step, order results arriving late or twice, and keepers calling at any moment. After every step it checks that the floor never falls, the account stays above the floor (give or take trading costs), leverage stays near the cap, and no order waits for a result that already came.
+`contracts/test/Invariants.t.sol` drives a plan through random sequences: the market moving 0.2% a step, order results arriving late, twice or never, and keepers calling at any moment. After every step it checks that the floor never falls, the account stays above the floor (give or take trading costs), leverage stays near the cap, and no order waits for a result that already came.
 
 ## What can still go wrong
 

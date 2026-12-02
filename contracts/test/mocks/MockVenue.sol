@@ -83,18 +83,23 @@ contract MockVenue is IVenue {
         orders++;
         Order memory o = Order(msg.sender, account, asset, isBuy, size, limitPx, reduceOnly, cloid);
         if (async) queue.push(o);
-        else _fill(o);
+        else _fill(o, true);
     }
 
     function settle(uint256 i) external {
-        _fill(queue[i]);
+        _fill(queue[i], true);
+    }
+
+    /// Fills a queued order but never reports the result, like a callback that was lost.
+    function settleSilently(uint256 i) external {
+        _fill(queue[i], false);
     }
 
     function queued() external view returns (uint256) {
         return queue.length;
     }
 
-    function _fill(Order memory o) internal {
+    function _fill(Order memory o, bool report) internal {
         uint256 px = mark[o.asset];
         bool ok = o.isBuy ? px <= o.limitPx : px >= o.limitPx;
         int256 filled;
@@ -112,6 +117,6 @@ contract MockVenue is IVenue {
             x.cash -= filled * int256(px) / 1e18;
             x.cash -= int256(size * px / 1e18 * feeRate / 1e18);
         }
-        IVenueCallback(o.caller).onOrderResult(o.cloid, ok, filled);
+        if (report) IVenueCallback(o.caller).onOrderResult(o.cloid, ok, filled);
     }
 }
