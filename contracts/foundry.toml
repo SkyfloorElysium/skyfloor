@@ -16,3 +16,6 @@ runs = 512
 runs = 64
 depth = 200
 fail_on_revert = false
+
+[lint]
+exclude_lints = ["screaming-snake-case-immutable", "unsafe-cheatcode"]

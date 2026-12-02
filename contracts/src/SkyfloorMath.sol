@@ -32,12 +32,17 @@ library SkyfloorMath {
     {
         newFloor = floor;
         newTop = top;
+        // Every int-to-uint cast below sits behind a check of the sign it relies on.
+        // forge-lint: disable-next-line(unsafe-typecast)
         if (p.lock && equity > 0 && uint256(equity) * WAD >= top * (WAD + LOCK_STEP)) {
+            // forge-lint: disable-next-line(unsafe-typecast)
             newTop = uint256(equity);
             uint256 lifted = newTop * (WAD - p.maxLoss) / WAD;
             if (lifted > newFloor) newFloor = lifted;
         }
+        // forge-lint: disable-next-line(unsafe-typecast)
         if (equity > 0 && uint256(equity) > newFloor) {
+            // forge-lint: disable-next-line(unsafe-typecast)
             uint256 e = uint256(equity);
             target = (e - newFloor) * p.startLev / p.maxLoss;
             uint256 capped = e * p.cap / WAD;
@@ -45,6 +50,7 @@ library SkyfloorMath {
             if (target < minOrder) target = 0;
         }
         if (target == 0) return (newFloor, newTop, 0, exposure != 0);
+        // forge-lint: disable-next-line(unsafe-typecast)
         uint256 dev = exposure < 0 ? uint256(-exposure) + target : _diff(uint256(exposure), target);
         trade = dev * WAD > uint256(p.band) * target && dev >= minOrder;
     }

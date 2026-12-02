@@ -14,6 +14,7 @@ import {SkyfloorMath} from "./SkyfloorMath.sol";
 ///         it has no owner, admin or upgrade path.
 contract Skyfloor is IVenueCallback {
     uint256 internal constant WAD = 1e18;
+    uint256 internal constant MAX_PRICE = 1e36; // a billion billion dollars: anything above is a broken reading
 
     struct Position {
         SkyfloorMath.Plan plan;
@@ -134,7 +135,7 @@ contract Skyfloor is IVenueCallback {
         emit Closed(msg.sender, flatten);
         if (!flatten) return;
         IVenue.AccountView memory a = venue.accountView(msg.sender, p.asset);
-        if (a.size == 0 || a.markPx == 0) return;
+        if (a.size == 0 || a.markPx == 0 || a.markPx > MAX_PRICE) return;
         bool isBuy = a.size < 0;
         _place(msg.sender, p, isBuy, _abs(a.size), _limit(a.markPx, isBuy, true), true, ++lastCloid);
     }
@@ -145,11 +146,12 @@ contract Skyfloor is IVenueCallback {
         Position storage p = _positions[account];
         if (!p.active) return (false, 0, 0, 0);
         IVenue.AccountView memory a = venue.accountView(account, p.asset);
+        if (a.markPx == 0 || a.markPx > MAX_PRICE) return (false, p.floor, 0, 0);
         exposure = _exposure(a, p.dir);
         bool trade;
         uint256 top;
         (floor, top, target, trade) = SkyfloorMath.decide(a.equity, p.floor, p.top, exposure, p.plan, minOrder);
-        due = (trade || top != p.top) && !_blocked(p) && a.markPx != 0 && a.time + maxAge >= block.timestamp
+        due = (trade || top != p.top) && !_blocked(p) && a.time + maxAge >= block.timestamp
             && a.time > p.validAfter;
     }
 
@@ -168,6 +170,7 @@ contract Skyfloor is IVenueCallback {
         if (p.pending == cloid) {
             p.pending = 0;
             p.pendingSince = 0;
+            // forge-lint: disable-next-line(unsafe-typecast)
             p.validAfter = uint64(block.timestamp);
         }
         emit OrderSettled(account, cloid, ok, filled);
@@ -182,10 +185,13 @@ contract Skyfloor is IVenueCallback {
         p.top = top;
         if (!trade) return false;
 
+        // target is at most 15x a positive int256 equity, so it fits in an int256
+        // forge-lint: disable-next-line(unsafe-typecast)
         int256 delta = int256(target) - exposure; // dollars to add in the plan's direction
         bool isBuy = (delta > 0) == (p.dir > 0);
         uint256 size = target == 0 ? _abs(a.size) : _abs(delta) * WAD / a.markPx;
         if (size == 0) return false;
+        // forge-lint: disable-next-line(unsafe-typecast)
         bool reduceOnly = target == 0 || (exposure > 0 && target < uint256(exposure));
         uint128 cloid = ++lastCloid;
         emit Rebalanced(account, cloid, a.equity, floor, exposure, target, isBuy, size);
@@ -203,7 +209,9 @@ contract Skyfloor is IVenueCallback {
         uint128 cloid
     ) internal {
         p.pending = cloid;
+        // forge-lint: disable-next-line(unsafe-typecast)
         p.pendingSince = uint64(block.timestamp);
+        // forge-lint: disable-next-line(unsafe-typecast)
         p.validAfter = uint64(block.timestamp + orderTimeout); // if no result ever comes back
         orderAccount[cloid] = account;
         venue.placeOrder(account, p.asset, isBuy, size, limitPx, reduceOnly, cloid);
@@ -211,7 +219,7 @@ contract Skyfloor is IVenueCallback {
 
     function _read(address account, uint32 asset) internal view returns (IVenue.AccountView memory a) {
         a = venue.accountView(account, asset);
-        if (a.markPx == 0) revert NoPrice();
+        if (a.markPx == 0 || a.markPx > MAX_PRICE) revert NoPrice();
         if (a.time + maxAge < block.timestamp) revert StaleReading();
     }
 
@@ -220,6 +228,8 @@ contract Skyfloor is IVenueCallback {
     }
 
     function _exposure(IVenue.AccountView memory a, int8 dir) internal pure returns (int256) {
+        // _read and check keep markPx at or below MAX_PRICE, so it fits in an int256
+        // forge-lint: disable-next-line(unsafe-typecast)
         return a.size * int256(a.markPx) / int256(WAD) * dir;
     }
 
