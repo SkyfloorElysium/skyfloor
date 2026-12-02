@@ -31,7 +31,7 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 
 ## Simulator
 
-`site/` is a static page that replays real Hyperliquid prices for HYPE, BTC, ETH and SOL over 7 to 180 days, and compares Skyfloor with a plain leveraged position, a constant-leverage token and holding at 1×.
+`site/index.html` opens with what Skyfloor is and how it works: three steps in the numbers of the chosen setup, and a chart where you move the price and watch a plain leveraged position and Skyfloor along a straight-line move, both run through the engine. Below that, it replays real Hyperliquid prices for HYPE, BTC, ETH and SOL over 7 to 180 days, and compares Skyfloor with a plain leveraged position, a stop-loss, a constant-leverage token and holding at 1×.
 
 - `site/sim.js` is the engine. It walks each candle open, low, high, close (or open, high, low, close) in steps of at most 0.2%, and charges taker fees, slippage and Hyperliquid's real hourly funding.
 - `site/data/` holds candles and funding rates fetched by `tools/fetch-hl.mjs` (the Price data workflow).

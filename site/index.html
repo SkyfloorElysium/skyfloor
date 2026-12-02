@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skyfloor simulator</title>
-<meta name="description" content="Replay Hyperliquid prices and see how leverage with a floor would have done against a plain leveraged position.">
+<title>Skyfloor: leverage with a floor</title>
+<meta name="description" content="Pick the most you're willing to lose. Skyfloor trades your Hyperliquid position so its leverage falls as your account nears that floor and rises as it pulls away. See how it works and replay it on real prices.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Skyfloor simulator">
-<meta property="og:description" content="Leverage with a floor, replayed on real Hyperliquid prices.">
+<meta property="og:title" content="Skyfloor: leverage with a floor">
+<meta property="og:description" content="Leverage that backs off as your account nears the floor you chose, replayed on real Hyperliquid prices.">
 <meta property="og:url" content="https://skyfloorelysium.github.io/skyfloor/">
 <meta property="og:image" content="https://skyfloorelysium.github.io/skyfloor/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,7 +21,8 @@
    PICTURE the equity chart: open sky above a solid floor line, deeper sky below it, Skyfloor in canopy orange
    COLOUR white (night: deep sky #0a2147), brand sky #1c6dd0 band, canopy #ff5b1f accent, pale sky below the floor
    TYPE Saira throughout: 700 titles, 400 and 500 text, tabular figures in columns
-   LAYOUT sky band with the finding and four figures; filters above the chart, setup beside it; phone: title, chart, setup */
+   LAYOUT sky band: what Skyfloor is, beside the replay's finding and four figures; then how it works (three steps beside a
+          move-the-price chart); then the simulator: filters above the chart, setup beside it; phone: one column */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a2147);--ink:light-dark(#0d1b30,#eaf2ff);--muted:light-dark(#4a5a72,#a9bdd9);--rule:light-dark(#d5e0ee,#25426f);--panel:light-dark(#f2f7fe,#0e2a57);--sky:light-dark(#1c6dd0,#16529c);--below:light-dark(#dde9f9,#133a6c);--sf:light-dark(#e2480b,#ff5b1f);--plain:light-dark(#6a4ce2,#9887ef);--token:light-dark(#00a383,#00a888);--one:light-dark(#257de0,#338ced);--bad:#dc3c3d}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -39,23 +40,30 @@ a{color:inherit;text-underline-offset:3px}
 .head{display:grid;gap:16px 48px;grid-template-columns:minmax(0,1fr)}
 .brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;letter-spacing:-.01em}
 .brand span+span{font-weight:400}
-.navlink{margin-left:auto;font-size:15px;font-weight:500;color:#fff;border:1px solid rgb(255 255 255 / .5);border-radius:999px;padding:6px 14px;text-decoration:none;min-height:40px;display:flex;align-items:center}
+.nav{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px}
+.nav a{font-size:15px;font-weight:500;color:#fff;min-height:40px;display:flex;align-items:center}
+.navlink{border:1px solid rgb(255 255 255 / .5);border-radius:999px;padding:6px 14px;text-decoration:none}
 .navlink:hover{background:rgb(255 255 255 / .14)}
 .navlink[hidden]{display:none}
 .brand{flex-wrap:wrap}
-@media(max-width:600px){.navlink{margin-left:0}}
+@media(max-width:600px){.nav{margin-left:0;width:100%}}
 .mark{width:34px;height:34px;flex:none}
-h1{font-size:clamp(26px,3vw,38px);font-weight:700}
+h1{font-size:clamp(40px,6vw,72px);font-weight:700;letter-spacing:-.035em;line-height:1;justify-self:start;padding-bottom:.14em;border-bottom:3px solid #fff}
+.intro{display:grid;gap:18px;align-content:start}
 .lede{font-size:17px;max-width:64ch}
+.intro .lede{font-size:clamp(18px,1.6vw,21px);max-width:46ch}
+.soon{font-size:15px;max-width:52ch}
+.proof{display:grid;gap:14px;align-content:start}
+.finding{font-size:18px;font-weight:600;line-height:1.35}
+.setupline{font-size:14px}
 .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;margin:0;align-content:start}
 .figs div{border-top:1px solid rgb(255 255 255 / .45);padding-top:8px}
 .figs dt{font-size:14px}
 .figs dd{margin:0;font-size:clamp(24px,2.4vw,30px);font-weight:700;line-height:1.15;white-space:nowrap}
 .figs small{display:block;font-size:14px;font-weight:500;white-space:normal}
-@media(min-width:900px){.head{grid-template-columns:minmax(0,1fr) minmax(0,380px)}.brand{grid-column:1/-1}.head h1{grid-column:1}.lede{grid-column:1}.figs{grid-column:2;grid-row:2/4}}
-.tool{padding-top:24px}
+@media(min-width:900px){.head{grid-template-columns:minmax(0,1fr) minmax(0,400px);row-gap:28px}.brand{grid-column:1/-1}}
+.simlede{margin-top:10px;margin-bottom:22px}
 .share{display:grid;gap:10px;justify-items:start}
-@media(min-width:900px){.share{grid-column:1}}
 .share button,.share a{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid rgb(255 255 255 / .6);background:transparent;color:#fff;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
 .share button:hover,.share a:hover{background:rgb(255 255 255 / .14)}
 .share button:disabled{opacity:.6;cursor:default}
@@ -112,7 +120,7 @@ button:focus-visible{outline:2px solid var(--sf);outline-offset:2px}
 .legend .area{height:10px;border-radius:2px}
 .fig{position:relative;min-height:360px;height:clamp(400px,58vh,540px)}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;touch-action:pan-y}
-svg text{font:13px Saira,system-ui,sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg text{font:13px Saira,system-ui,sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--surf,var(--bg));stroke-width:4px;stroke-linejoin:round}
 svg text.ink{fill:var(--ink);font-weight:500}
 svg:focus-visible{outline:2px solid var(--sky);outline-offset:4px;border-radius:4px}
 .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;box-shadow:0 6px 18px rgb(0 0 0 / .14);z-index:3;min-width:180px}
@@ -121,10 +129,7 @@ svg:focus-visible{outline:2px solid var(--sky);outline-offset:4px;border-radius:
 .tip span:last-child{font-variant-numeric:tabular-nums;font-weight:500}
 .tip i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .status{font-size:15px;color:var(--muted);padding:20px 0}
-.alt{background:var(--panel)}
-.cols{display:grid;gap:24px 48px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:900px){.cols{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
-.cols>div>p+p,.cols>div>h2+p{margin-top:12px}
+.alt{background:var(--panel);--surf:var(--panel)}
 .mults{display:grid;gap:20px 28px;grid-template-columns:minmax(0,1fr);margin-top:24px}
 @media(min-width:700px){.mults{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .mult .fig{height:190px;min-height:0}
@@ -142,18 +147,35 @@ td{font-variant-numeric:tabular-nums}
 tr.me td{font-weight:600}
 #outTable th:last-child,#outTable td:last-child{text-align:left;white-space:normal;padding-left:24px}
 td i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:8px}
-.how{display:grid;gap:12px;margin-top:18px}
-.row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 14px;align-items:center}
-.row .bars{display:flex;height:26px;border-radius:5px;overflow:hidden;background:var(--panel)}
-.row .fl{background:var(--below);border-right:2px solid var(--ink)}
-.row .cu{background:var(--sf)}
-.row p{grid-column:2;font-size:15px}
+.howgrid{display:grid;gap:36px 56px;grid-template-columns:minmax(0,1fr);margin-top:26px}
+@media(min-width:960px){.howgrid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:24px;counter-reset:step;max-width:60ch}
+.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:12px;counter-increment:step}
+.steps li::before{content:counter(step);grid-row:1/3;width:30px;height:30px;border-radius:50%;border:2px solid var(--sf);display:grid;place-items:center;font-weight:700;font-size:15px;line-height:1}
+.steps h3{align-self:center;margin-bottom:6px}
+.steps p{grid-column:2}
+.pay{margin:0;display:grid;gap:4px}
+.pay .sl label{font-weight:600}
+.pay .legend{margin-top:6px}
+.payfig{height:clamp(280px,40vh,360px);min-height:0}
+.readout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:8px 0 0}
+.readout div{border-top:1px solid var(--rule);padding-top:8px}
+.readout dt{font-size:14px;color:var(--muted)}
+.readout dt i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:7px}
+.readout dd{margin:0;font-size:24px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.readout small{display:block;font-size:14px;font-weight:500}
+.pay .note{margin-top:10px}
+.howgrid+.why{margin-top:clamp(36px,5vw,56px)}
+#move{--z:50%}
+#move::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--rule) min(var(--p),var(--z)),var(--sf) min(var(--p),var(--z)),var(--sf) max(var(--p),var(--z)),var(--rule) max(var(--p),var(--z)))}
+#move::-moz-range-track{background:linear-gradient(to right,var(--rule) min(var(--p),var(--z)),var(--sf) min(var(--p),var(--z)),var(--sf) max(var(--p),var(--z)),var(--rule) max(var(--p),var(--z)))}
+#move::-moz-range-progress{background:transparent}
 .why{display:grid;gap:20px 36px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-top:24px}
 .why p{margin-top:6px}
 ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
 .foot{border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
 .foot p+p{margin-top:6px}
-@media(max-width:600px){.opts span{padding:0 10px;font-size:14px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--muted);font-weight:400}.stack td:first-child{display:block;text-align:left;font-weight:600}.stack td:empty{display:none}.row{grid-template-columns:minmax(0,1fr)}.row p{grid-column:1}}
+@media(max-width:600px){.opts span{padding:0 10px;font-size:14px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--muted);font-weight:400}.stack td:first-child{display:block;text-align:left;font-weight:600}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -163,25 +185,63 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   <div class="wrap head">
     <div class="brand">
       <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18a16 13 0 0 1 32 0z" fill="#ff5b1f"/><path d="M14 18a6 13 0 0 1 12 0z" fill="#ff8c62"/><path d="M4 18 20 33M14 18l6 15M26 18l-6 15M36 18 20 33" stroke="#fff" stroke-width="1.3" fill="none"/><path d="M2 37h36" stroke="#fff" stroke-width="2.2"/></svg>
-      <span>Skyfloor</span><span>simulator</span>
-      <a class="navlink" href="app.html">Watch a plan run</a>
+      <span>Skyfloor</span>
+      <nav class="nav" aria-label="Skyfloor">
+        <a href="#how">How it works</a>
+        <a href="#sim">Simulator</a>
+        <a class="navlink" href="app.html">Watch a plan run</a>
+      </nav>
     </div>
-    <h1 id="finding">Loading Hyperliquid prices</h1>
-    <p class="lede" id="setupLine">Skyfloor gives a Hyperliquid position leverage with a floor: you choose the most you can lose, and it trims or grows the position so the account stays above that line. Replay the real market below.</p>
-    <dl class="figs" id="figs"></dl>
-    <div class="share">
-      <button type="button" id="shareBtn" aria-expanded="false" aria-controls="sharePanel">Share this result</button>
-      <div id="sharePanel" hidden>
-        <p id="shareText"></p>
-        <div class="shareRow"><button type="button" id="copyBtn">Copy text and link</button><a id="xLink" href="#" target="_blank" rel="noopener">Post on X</a><span id="copied" role="status"></span></div>
+    <div class="intro">
+      <h1>Leverage with a floor</h1>
+      <p class="lede">Pick the most you're willing to lose. Skyfloor trades your Hyperliquid position so its leverage falls as your account nears that line and rises as it pulls away. Your money never leaves your account.</p>
+      <p class="soon">Skyfloor isn't live yet. Read how it works below, then replay the market to see what it would have done.</p>
+    </div>
+    <div class="proof">
+      <p class="finding" id="finding">Loading Hyperliquid prices</p>
+      <dl class="figs" id="figs"></dl>
+      <p class="setupline" id="setupLine"></p>
+      <div class="share">
+        <button type="button" id="shareBtn" aria-expanded="false" aria-controls="sharePanel">Share this result</button>
+        <div id="sharePanel" hidden>
+          <p id="shareText"></p>
+          <div class="shareRow"><button type="button" id="copyBtn">Copy text and link</button><a id="xLink" href="#" target="_blank" rel="noopener">Post on X</a><span id="copied" role="status"></span></div>
+        </div>
       </div>
     </div>
   </div>
 </header>
 
 <main>
-<section class="band tool" aria-label="Simulator">
+<section class="band alt" id="how" aria-labelledby="howTitle">
   <div class="wrap">
+    <h2 id="howTitle">How it works</h2>
+    <div class="howgrid">
+      <ol class="steps">
+        <li><h3>You set a floor</h3><p id="step1">Say you have $1,000 in your Hyperliquid account and decide you'll lose $250 at most. Your floor is $750. The $250 above it is your cushion.</p></li>
+        <li><h3>Skyfloor sizes the position from the cushion</h3><p id="step2">To start at 2× leverage, Skyfloor opens a position worth 8 times the cushion: $2,000. From then on it keeps the position at about 8 times whatever cushion is left.</p></li>
+        <li><h3>It shrinks as you lose and grows as you win</h3><p id="step3">If the account drops to $900, the cushion is $150, so Skyfloor cuts the position to $1,200. The nearer the floor, the smaller the position, until there's nothing left to lose. When the account climbs, the cushion grows and the position with it, up to a cap.</p></li>
+      </ol>
+      <figure class="pay">
+        <div class="sl"><label for="move" id="moveLabel">Move the price</label><output for="move" id="v-move">−30%</output><input type="range" id="move" min="-50" max="50" step="1" value="-30"></div>
+        <ul class="legend" id="payLegend"></ul>
+        <div class="fig payfig" id="payFig"><svg id="pay" role="img" aria-label="Account value after a straight-line move in the price, for a plain leveraged position and for Skyfloor, with the floor"></svg></div>
+        <dl class="readout" id="payRead" aria-live="polite"></dl>
+        <figcaption class="note" id="payNote">Straight-line moves, fees included.</figcaption>
+      </figure>
+    </div>
+    <div class="why">
+      <div><h3>Your money stays in your account</h3><p>Skyfloor never holds your funds. A contract on Elysium trades your own Hyperliquid account through an agent that can place orders and nothing else: it can't withdraw. You can stop the plan, or revoke the agent on Hyperliquid, at any time.</p></div>
+      <div><h3>The price of the floor</h3><p id="howChop">In a market that goes nowhere, Skyfloor sells after dips and buys after bounces. That slowly eats the cushion, and a long sideways stretch can walk the account down to the floor.</p></div>
+      <div><h3>What it can't stop</h3><p id="howGap">A crash faster than Skyfloor can react can still push the account below the floor. That's why it runs on Elysium, where it can react in under half a second.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="sim" aria-labelledby="simTitle">
+  <div class="wrap">
+    <h2 id="simTitle">See it on Hyperliquid prices</h2>
+    <p class="lede simlede" id="simLede">Pick a market, a period and a setup. The chart replays the price and shows what Skyfloor would have done, next to a plain leveraged position and other ways to hold it.</p>
     <form class="bar" id="filters" onsubmit="return false">
       <fieldset><legend>Market</legend><div class="opts" id="o-coin"></div></fieldset>
       <fieldset><legend>Period</legend><div class="opts" id="o-period"></div></fieldset>
@@ -245,19 +305,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="how">
-  <div class="wrap cols">
-    <div>
-      <h2>Skyfloor sizes your position from the cushion above your floor</h2>
-      <p id="howText"></p>
-      <p id="howCap"></p>
-      <p id="howChop"></p>
-    </div>
-    <div class="how" id="howRows" aria-label="Worked example"></div>
-  </div>
-</section>
-
-<section class="band alt" id="versus">
+<section class="band" id="versus">
   <div class="wrap">
     <h2>Why not a stop-loss, or options?</h2>
     <div class="why">
@@ -268,7 +316,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band" id="elysium">
+<section class="band alt" id="elysium">
   <div class="wrap">
     <h2>It runs on Elysium because the floor needs a fast, trustless hand</h2>
     <div class="why">
@@ -279,7 +327,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
   </div>
 </section>
 
-<section class="band alt" id="limits">
+<section class="band" id="limits">
   <div class="wrap">
     <h2>What this simulation can't tell you</h2>
     <ul id="limitsList">
@@ -307,7 +355,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
 const S = window.Skyfloor;
 const $ = (q) => document.querySelector(q);
 const PREVIEW = !!window.SKYFLOOR_PREVIEW; // a standalone build on made-up prices
-if (PREVIEW) document.querySelector("#preview").hidden = false;
+if (PREVIEW) { document.querySelector("#preview").hidden = false; document.querySelector("#simTitle").textContent = "See it on made-up prices"; }
 if (window.SKYFLOOR_DATA) document.querySelector(".navlink").hidden = true; // a one-file build has no other pages
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const COINS = ["HYPE", "BTC", "ETH", "SOL"];
@@ -817,27 +865,144 @@ function renderTable() {
   $("#costNote").textContent = `Every trade pays ${pc(st.cost, 3)} for Hyperliquid's taker fee and slippage. Skyfloor's own fee is ${pc(st.fee, 3)} of each trade it makes, an assumption until it launches. Funding uses Hyperliquid's real hourly rates; a plus sign means the position was paid.`;
 }
 
+// How it works: the steps in this setup's numbers, and what a straight-line move does to it
+const times = (m) => String(+m.toFixed(2));
+function renderSteps() {
+  const a = st.maxLoss, L0 = st.startLev, m = L0 / a, coin = st.coin, long = st.dir > 0;
+  const floor = 1000 * (1 - a), cush = 1000 * a, acct = 1000 - 0.4 * cush;
+  $("#step1").textContent = `Say you have $1,000 in your Hyperliquid account and decide you'll lose ${whole(cush)} at most. Your floor is ${whole(floor)}. The ${whole(cush)} above it is your cushion.`;
+  $("#step2").textContent = `To start at ${lv(L0)} leverage, Skyfloor opens a ${coin} ${long ? "long" : "short"} worth ${times(m)} times the cushion: ${whole(m * cush)}. From then on it keeps the position at about ${times(m)} times whatever cushion is left.`;
+  $("#step3").textContent = `If ${coin} ${long ? "falls" : "rises"} and the account drops to ${whole(acct)}, the cushion is ${whole(acct - floor)}, so Skyfloor cuts the position to ${whole(m * (acct - floor))}. The nearer the floor, the smaller the position, until there's nothing left to lose. If ${coin} ${long ? "rises" : "falls"}, the cushion grows and the position with it, up to ${lv(st.cap)} the account. ${st.lock ? "Lock in gains is on, so the floor also rises with each new high." : "Turn on Lock in gains and the floor rises with each new high too."}`;
+  $("#moveLabel").textContent = `Move ${coin}'s price`;
+  const preset = presetOf();
+  $("#payNote").textContent = `${preset ? PRESET_NAMES[preset] + " setup" : "Your setup"}: floor ${whole(floor)}, ${lv(L0)} at the start, up to ${lv(st.cap)}${st.lock ? ", gains locked in" : ""}; change it in the simulator below. Here the price moves in a straight line, fees included. Real prices zig-zag, and that costs Skyfloor some of its cushion.`;
+  $("#payLegend").innerHTML = `<li><i style="background:var(--sf)"></i>Skyfloor</li><li><i style="background:var(--plain)"></i>Plain ${esc(lv(L0))} ${long ? "long" : "short"}</li><li><i style="background:var(--ink)"></i>Floor</li><li><i class="area" style="background:var(--below)"></i>Below the floor</li>`;
+}
 function renderHow() {
-  const v = view, a = st.maxLoss, L0 = st.startLev, m = L0 / a, coin = v.coin;
-  const floor = 1000 * (1 - a), cush = 1000 * a, pos = m * cush;
-  const d = [0.05, 0.04, 0.03, 0.02, 0.01].find((x) => x <= 0.5 / m) || 0.005;
-  const downWord = v.dir > 0 ? "falls" : "rises", upWord = v.dir > 0 ? "rises" : "falls";
-  const loss = pos * d, cDown = cush - loss, pDown = m * cDown;
-  const cUp = cush + loss, pUp = Math.min(m * cUp, st.cap * (1000 + loss));
-  const rows = [
-    ["Start", 1000, cush, `Cushion ${money(cush)}. Position ${+m.toFixed(2)} × ${money(cush)} = ${money(pos)}, which is ${lv(L0)} your $1,000.`],
-    [`${coin} ${downWord} ${pc(d)}`, 1000 - loss, cDown, `The position loses ${money(loss)}. Cushion ${money(cDown)}, so Skyfloor trims the position to ${money(pDown)}.`],
-    [`${coin} ${upWord} ${pc(d)}`, 1000 + loss, cUp, `The position gains ${money(loss)}. Cushion ${money(cUp)}, so Skyfloor grows the position to ${money(pUp)}${pUp < m * cUp - 0.5 ? ", held back by the cap" : ""}.`],
-  ];
-  const scale = 1000 + loss;
-  $("#howRows").innerHTML = rows.map(([label, acct, c, text]) => `<div class="row"><b>${esc(label)}</b><div class="bars" role="img" aria-label="${esc(`Account ${money(acct)}: floor ${money(floor)} and cushion ${money(c)}`)}"><span class="fl" style="width:${(floor / scale) * 100}%"></span><span class="cu" style="width:${(Math.max(0, c) / scale) * 100}%"></span></div><p>${esc(text)}</p></div>`).join("")
-    + `<p class="note">Pale bar: the floor, ${esc(money(floor))}. Orange: the cushion above it. The position is always ${esc(String(+m.toFixed(2)))} times the cushion, up to the cap.</p>`;
-  $("#howText").textContent = `You choose the most you can lose and the leverage to start at. With $1,000 and ${pc(a)} at risk, the floor is ${money(floor)} and the cushion ${money(cush)}. To start at ${lv(L0)}, Skyfloor holds a position worth ${+m.toFixed(2)} times the cushion: it shrinks as the account nears the floor and grows as it climbs away.`;
-  $("#howCap").textContent = st.lock
-    ? `Lock in gains is on: each time the account sets a high at least 1% above the last one, the floor moves up to ${pc(1 - a)} of it, so a rally followed by a crash ends near the top rather than at ${money(floor)}. Leverage never goes above ${lv(st.cap)}.`
-    : `As gains grow the cushion, leverage rises, up to the ${lv(st.cap)} cap. Turn on Lock in gains to lift the floor with each new high.`;
+  const v = view, m = st.startLev / st.maxLoss;
+  renderSteps();
   const weekly = 1 - Math.exp(-((m * m - m) * v.vol * v.vol * 7) / 2);
-  $("#howChop").textContent = `The price of the floor: in a market that goes nowhere, Skyfloor sells after dips and buys after bounces. At ${coin}'s volatility over these ${v.per.label} (about ${pc(v.vol, 1)} a day), that costs this setup roughly ${pc(weekly)} of its cushion a week. A lower multiplier bleeds slower but starts with less leverage or a lower floor.`;
+  $("#howChop").textContent = `In a market that goes nowhere, Skyfloor sells after dips and buys after bounces. At ${v.coin}'s volatility over these ${v.per.label} (about ${pc(v.vol, 1)} a day), that costs this setup roughly ${pc(weekly)} of its cushion a week, and a long sideways stretch can walk the account down to the floor.`;
+  $("#howGap").textContent = `A crash faster than Skyfloor can react, about ${pc(1 / m)} in one go at the start with this setup, can still push the account below the floor. That's why it runs on Elysium, where it can react in under half a second.`;
+  payCurves();
+  setMove(payAt * 100);
+}
+
+// The move-the-price chart: the engine run along straight lines from today's price. A long sees -50% to +50%;
+// a short sees -33% to +50%, the same distance in its favour (a third off the price is a 1.5x move for a short).
+const PAY_L = 56, PAY_R = 12;
+const payRange = () => (st.dir > 0 ? [-0.5, 0.5] : [-1 / 3, 0.5]);
+let pay = null, payAt = -0.3;
+function payCurves() {
+  const maxLev = (manifest && manifest.maxLeverage && manifest.maxLeverage[st.coin]) || 10;
+  const opt = { mmr: 1 / (2 * maxLev), cost: st.cost, fee: st.fee };
+  const key = [st.maxLoss, st.startLev, st.cap, st.lock, st.band, st.cost, st.fee, st.dir, opt.mmr].join("|"), [lo, hi] = payRange();
+  if (pay && pay.key === key) return;
+  const straight = (to) => {
+    const n = Math.ceil(Math.abs(Math.log(to)) / Math.log(1.001));
+    const price = new Float64Array(n + 1), closeIdx = new Int32Array(n + 1);
+    for (let i = 0; i <= n; i++) { price[i] = Math.exp((Math.log(to) * i) / n); closeIdx[i] = i; }
+    return { price, flags: new Uint8Array(n + 1).fill(S.CLOSE), fund: new Float64Array(n + 1), closeIdx, times: null, minutes: 0 };
+  };
+  const sky = { kind: "sky", react: "move", dir: st.dir, maxLoss: st.maxLoss, startLev: st.startLev, cap: Math.max(st.cap, st.startLev), lock: st.lock, band: st.band };
+  const plain = { kind: "plain", dir: st.dir, lev: st.startLev };
+  const out = { key, lo, hi, x: [], sky: [], plain: [], lev: [], floor: [], liq: null };
+  for (const to of [1 + lo, 1 + hi]) {
+    const path = straight(to), s = S.run(path, sky, opt), p = S.run(path, plain, opt);
+    const idx = Array.from(path.price.keys());
+    if (to < 1) idx.reverse();
+    for (const k of idx) {
+      if (to > 1 && k === 0) continue; // today's price already came in from the other side
+      out.x.push(path.price[k] - 1); out.sky.push(s.eq[k]); out.plain.push(p.eq[k]); out.lev.push(s.lev[k]); out.floor.push(s.floor[k]);
+    }
+    if (p.liq >= 0) out.liq = path.price[p.liq] - 1;
+  }
+  pay = out;
+}
+function payIndex(x) {
+  let lo = 0, hi = pay.x.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pay.x[mid] < x) lo = mid; else hi = mid; }
+  return Math.abs(pay.x[lo] - x) <= Math.abs(pay.x[hi] - x) ? lo : hi;
+}
+function drawPay() {
+  if (!pay) return;
+  const svg = $("#pay"), W = svg.clientWidth, H = svg.clientHeight;
+  if (W && H) {
+    const long = st.dir > 0, n = pay.x.length, T = 26, B = 46, L = PAY_L, R = PAY_R, lo = pay.lo, hi = pay.hi;
+    const tk = ticks(0, Math.max(1000, ...pay.sky, ...pay.plain) * 1.05, 6);
+    const X = (x) => L + ((x - lo) / (hi - lo)) * (W - L - R);
+    const Y = (y) => T + (1 - (y - tk.lo) / (tk.hi - tk.lo)) * (H - T - B);
+    const xi = (i) => X(pay.x[i]), f = (z) => z.toFixed(1);
+    let o = `<text x="0" y="12">Account value</text>`;
+    for (const t of tk.list) o += `<line x1="${L}" x2="${W - R}" y1="${f(Y(t))}" y2="${f(Y(t))}" stroke="var(--rule)"/><text x="${L - 8}" y="${f(Y(t) + 4)}" text-anchor="end">${esc(whole(t))}</text>`;
+    for (const t of [-0.5, -0.25, 0, 0.25, 0.5].filter((t) => t >= lo - 1e-9)) o += `<text x="${f(X(t))}" y="${H - B + 20}" text-anchor="middle">${t === 0 ? "0%" : pct(t, 0)}</text>`;
+    o += `<text x="${f(X(0))}" y="${H - 6}" text-anchor="middle">Change in ${esc(st.coin)}'s price</text>`;
+    o += `<line x1="${f(X(0))}" x2="${f(X(0))}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="3 4" opacity=".6"/>`;
+    const fd = line(n, xi, (i) => Y(pay.floor[i]), W * 1.5);
+    const i = payIndex(payAt), mx = xi(i);
+    o += `<path d="${fd}L${f(X(hi))} ${H - B}L${f(X(lo))} ${H - B}Z" fill="var(--below)"/>`;
+    o += `<line x1="${f(mx)}" x2="${f(mx)}" y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1.5" opacity=".6"/>`;
+    o += `<path d="${fd}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+    o += `<path d="${line(n, xi, (i) => Y(pay.plain[i]), W * 1.5)}" fill="none" stroke="var(--plain)" stroke-width="2" stroke-linejoin="round"/>`;
+    o += `<path d="${line(n, xi, (i) => Y(pay.sky[i]), W * 1.5)}" fill="none" stroke="var(--sf)" stroke-width="2.5" stroke-linejoin="round"/>`;
+    if (pay.liq != null) {
+      const k = payIndex(pay.liq), lx = xi(k), ly = Y(pay.plain[k]);
+      // the label sits over the flat stretch after the liquidation when it fits, otherwise high above the point
+      const room = long ? lx - L : W - R - lx;
+      const lab = room >= 84 ? `x="${f(lx + (long ? -10 : 10))}" y="${f(ly - 9)}" text-anchor="${long ? "end" : "start"}"` : `x="${f(Math.min(W - R - 36, Math.max(L + 36, lx)))}" y="${f(ly - 26)}" text-anchor="middle"`;
+      o += `<circle cx="${f(lx)}" cy="${f(ly)}" r="5" fill="var(--plain)" stroke="var(--surf,var(--bg))" stroke-width="2"/><text ${lab} class="ink">Liquidated</text>`;
+    }
+    // names at the end where the position wins, kept apart; a name that would sit on a line moves under its
+    // own line, or is left to the legend (Skyfloor's always stays)
+    const end = long ? n - 1 : 0, ex = long ? W - R - 4 : L + 6, anchor = long ? "end" : "start";
+    const crosses = (text, y) => {
+      const w = text.length * 7 + 4, a = long ? ex - w : ex, b = long ? ex : ex + w;
+      for (let k = 0; k < n; k++) {
+        const xx = xi(k);
+        if (xx < a || xx > b) continue;
+        for (const arr of [pay.sky, pay.plain, pay.floor]) { const yy = Y(arr[k]); if (yy > y - 14 && yy < y + 4) return true; }
+      }
+      return false;
+    };
+    const labs = [{ v: pay.sky[end], text: "Skyfloor", bold: true }, { v: pay.plain[end], text: `Plain ${lv(st.startLev)}` }, { v: pay.floor[end], text: `Floor ${whole(pay.floor[end])}` }]
+      .map((l) => Object.assign(l, { y: Y(l.v) - 9 })).sort((a, b) => a.y - b.y);
+    for (let k = 1; k < labs.length; k++) if (labs[k].y - labs[k - 1].y < 16) labs[k].y = labs[k - 1].y + 16;
+    for (const l of labs) {
+      if (crosses(l.text, l.y)) {
+        const under = Y(l.v) + 21;
+        if (!crosses(l.text, under)) l.y = under;
+        else if (!l.bold) continue;
+      }
+      o += `<text x="${f(ex)}" y="${f(l.y)}" text-anchor="${anchor}" class="ink"${l.bold ? ' font-weight="700"' : ""}>${esc(l.text)}</text>`;
+    }
+    o += `<circle cx="${f(mx)}" cy="${f(Y(pay.plain[i]))}" r="5.5" fill="var(--plain)" stroke="var(--surf,var(--bg))" stroke-width="2"/>`;
+    o += `<circle cx="${f(mx)}" cy="${f(Y(pay.sky[i]))}" r="6" fill="var(--sf)" stroke="var(--surf,var(--bg))" stroke-width="2"/>`;
+    svg.innerHTML = o;
+  }
+  readPay();
+}
+function readPay() {
+  const i = payIndex(payAt), x = pay.x[i], long = st.dir > 0, lev = pay.lev[i];
+  const gone = pay.liq != null && (long ? x <= pay.liq + 1e-9 : x >= pay.liq - 1e-9);
+  $("#v-move").textContent = payAt === 0 ? "0%" : pct(payAt, 0);
+  $("#payRead").innerHTML = `<div><dt><i style="background:var(--plain)"></i>Plain ${esc(lv(st.startLev))} ${long ? "long" : "short"}</dt><dd>${esc(whole(pay.plain[i]))}<small>${esc(gone ? `liquidated at ${pct(pay.liq, 0)}` : pct(pay.plain[i] / 1000 - 1, 0))}</small></dd></div>`
+    + `<div><dt><i style="background:var(--sf)"></i>Skyfloor</dt><dd>${esc(whole(pay.sky[i]))}<small>${esc(pct(pay.sky[i] / 1000 - 1, 0) + (lev < 0.05 ? ", out of the market" : `, leverage now ${lv(lev)}`))}</small></dd></div>`;
+}
+function setMove(v) {
+  const [lo, hi] = payRange(), a = Math.round(lo * 100), b = Math.round(hi * 100), el = $("#move");
+  v = Math.max(a, Math.min(b, Math.round(v)));
+  el.min = a; el.max = b; el.value = v;
+  el.style.setProperty("--p", ((v - a) / (b - a)) * 100 + "%");
+  el.style.setProperty("--z", (-a / (b - a)) * 100 + "%");
+  payAt = v / 100;
+  drawPay();
+}
+$("#move").addEventListener("input", (e) => setMove(+e.target.value));
+{
+  const el = $("#pay");
+  const fromPointer = (e) => { const b = el.getBoundingClientRect(), [lo, hi] = payRange(); setMove((lo + ((e.clientX - b.left - PAY_L) / (b.width - PAY_L - PAY_R)) * (hi - lo)) * 100); };
+  el.addEventListener("pointerdown", fromPointer);
+  el.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.buttons) fromPointer(e); });
 }
 
 function renderTop() {
@@ -994,7 +1159,9 @@ function renderVersus() {
 function render() { view.move = biggestMove(view); renderTop(); drawMain(); renderZoomBar(); renderSpeed(); renderTable(); renderHow(); renderVersus(); startOutcomes(); syncHash(); }
 const ro = new ResizeObserver(() => { if (view) { drawMain(); if (multDom) drawMults(); drawStrip(); } });
 ro.observe($("#fig"));
+new ResizeObserver(() => drawPay()).observe($("#payFig"));
 paintControls();
+renderSteps(); payCurves(); setMove(payAt * 100);
 update();
 }
 </script>
