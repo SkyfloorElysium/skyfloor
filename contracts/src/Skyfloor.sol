@@ -16,6 +16,15 @@ contract Skyfloor is IVenueCallback {
     uint256 internal constant WAD = 1e18;
     uint256 internal constant MAX_PRICE = 1e36; // a billion billion dollars: anything above is a broken reading
 
+    /// @notice One account's answer from `checkMany`. `ok` is false when its reading failed.
+    struct Check {
+        bool ok;
+        bool due;
+        uint256 floor;
+        int256 exposure;
+        uint256 target;
+    }
+
     struct Position {
         SkyfloorMath.Plan plan;
         uint32 asset;
@@ -171,7 +180,18 @@ contract Skyfloor is IVenueCallback {
 
     /// @notice What a keeper needs to know: whether `rebalance(account)` would act now, by trading
     ///         or by lifting the floor to a new high.
-    function check(address account) external view returns (bool due, uint256 floor, int256 exposure, uint256 target) {
+    /// @notice `check` for many accounts in one call, so a keeper's reads don't grow with the number of
+    ///         plans. An account whose reading fails comes back with `ok` false instead of failing the rest.
+    function checkMany(address[] calldata accounts) external view returns (Check[] memory out) {
+        out = new Check[](accounts.length);
+        for (uint256 i = 0; i < accounts.length; i++) {
+            try this.check(accounts[i]) returns (bool due, uint256 floor, int256 exposure, uint256 target) {
+                out[i] = Check(true, due, floor, exposure, target);
+            } catch {}
+        }
+    }
+
+    function check(address account) public view returns (bool due, uint256 floor, int256 exposure, uint256 target) {
         Position storage p = _positions[account];
         if (!p.active) return (false, 0, 0, 0);
         IVenue.AccountView memory a = venue.accountView(account, p.asset);

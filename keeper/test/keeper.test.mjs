@@ -247,3 +247,18 @@ test("orders that get no answer count as failures too: a lane that stopped answe
   assert.equal(keeper.streaks.get(owner.address).fails, 0);
   await send(owner, sky.address, sky.abi, "close", [false]);
 });
+
+test("plans are checked in batches: reads grow with every hundred plans, not with every plan", { skip }, async () => {
+  const owners = [];
+  for (const i of [6, 7, 8]) owners.push(await planFor(i));
+  let reads = 0;
+  const counting = { ...publicClient, readContract: (args) => { if (args.functionName === "checkMany") reads++; return publicClient.readContract(args); } };
+  const keeper = createKeeper({ publicClient: counting, walletClient: wallet(keeperAccount), address: sky.address, batch: 2 });
+  assert.deepEqual(await round(keeper), []);
+  assert.equal(reads, 2, "three plans in batches of two: two reads");
+  await mark(36); // a drop: all three are due for a trim
+  const sent = await round(keeper);
+  assert.deepEqual(sent.map((s) => s.account).sort(), owners.map((o) => o.address).sort());
+  assert.ok(sent.every((s) => s.cutsRisk));
+  for (const o of owners) await send(o, sky.address, sky.abi, "close", [true]);
+});

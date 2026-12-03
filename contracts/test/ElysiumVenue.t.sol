@@ -245,6 +245,31 @@ contract ElysiumVenueTest is Test {
 
     // ---- reads that must fail
 
+    function test_CheckManyAnswersForEveryAccountAndSurvivesOneThatFails() public {
+        openAlice();
+        lane.settle(1); // Alice's opening order fills
+        hc.fund(BOB, 1000e6);
+        vm.prank(BOB);
+        venue.link();
+        vm.prank(BOB);
+        sky.open(HYPE, 1, balanced());
+        hc.setIsolated(BOB, HYPE, true); // his reading reverts from now on
+        move(380_000); // -5%: Alice is due for a trim
+
+        address[] memory list = new address[](3);
+        (list[0], list[1], list[2]) = (ALICE, BOB, address(0xCAFE));
+        Skyfloor.Check[] memory c = sky.checkMany(list);
+        (bool due, uint256 floor, int256 exposure, uint256 target) = sky.check(ALICE);
+        assertTrue(c[0].ok && c[0].due && due);
+        assertEq(c[0].floor, floor);
+        assertEq(c[0].exposure, exposure);
+        assertEq(c[0].target, target);
+        assertFalse(c[1].ok, "Bob's reading fails, and only his");
+        vm.expectRevert(ElysiumVenue.IsolatedMargin.selector);
+        sky.check(BOB);
+        assertTrue(c[2].ok && !c[2].due, "no plan: ok, nothing to do");
+    }
+
     function test_IsolatedMarginIsRefused() public {
         hc.setIsolated(ALICE, HYPE, true);
         vm.expectRevert(ElysiumVenue.IsolatedMargin.selector);

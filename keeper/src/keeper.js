@@ -23,6 +23,8 @@ export const BACKOFF = {
   revertMaxAdd: 60_000,
 };
 
+export const CHECK_BATCH = 100; // accounts per checkMany call: one read per hundred plans, not one per plan
+
 export function createKeeper({
   publicClient,
   walletClient,
@@ -34,6 +36,7 @@ export function createKeeper({
   protectTip, // priority fee (wei) for rebalances that cut risk; Elysium orders blocks by priority fee
   hyperliquid, // optional { api, registrar?, fetch? }: check approvals of accounts whose orders fail
   backoff = {},
+  batch = CHECK_BATCH,
   now = Date.now,
   log = () => {},
 }) {
@@ -140,21 +143,20 @@ export function createKeeper({
     await sync();
     await settle();
     const list = [...accounts].filter((a) => !inFlight.has(a));
-    const checks = await Promise.all(
-      list.map((account) =>
-        publicClient
-          .readContract({ address, abi: skyfloorAbi, functionName: "check", args: [account] })
-          .then((r) => {
-            if (unreadable.delete(account)) log("check works again", { account });
-            return r;
-          })
-          .catch((e) => {
-            if (!unreadable.has(account)) log("check failed", { account, error: e.shortMessage || e.message });
-            unreadable.add(account);
-            return null;
-          }),
-      ),
-    );
+    const batches = [];
+    for (let i = 0; i < list.length; i += batch) batches.push(list.slice(i, i + batch));
+    // A failed call fails the round (the RPC is down); an account whose own reading fails is skipped.
+    const answers = (await Promise.all(batches.map((b) => publicClient.readContract({ address, abi: skyfloorAbi, functionName: "checkMany", args: [b] })))).flat();
+    const checks = answers.map((c, i) => {
+      const account = list[i];
+      if (!c.ok) {
+        if (!unreadable.has(account)) log("check failed", { account });
+        unreadable.add(account);
+        return null;
+      }
+      if (unreadable.delete(account)) log("check works again", { account });
+      return [c.due, c.floor, c.exposure, c.target];
+    });
     const sent = [];
     const held = new Set();
     for (let i = 0; i < list.length; i++) {
