@@ -1,6 +1,6 @@
 // Telegram alerts for Skyfloor plans. A chat watches an account (through the app's link, or /watch) and
 // hears when the plan needs its owner: the approval on Hyperliquid about to end, the link on Elysium come
-// unbound, orders refused in a row, the plan landing on its floor or stopping. Without them, those
+// unbound, orders refused or unanswered in a row, the plan landing on its floor or stopping. Without them, those
 // warnings only reach someone who happens to open the app. Only public information goes out: the
 // contract's events and Hyperliquid's list of approvals, so anyone may watch any account.
 import { formatEther, getAddress, isAddress } from "viem";
@@ -19,6 +19,7 @@ export const money = (wad) => {
   return (x <= -0.005 ? "−$" : "$") + (Math.abs(x) >= 100 ? nf0 : nf2).format(Math.abs(x));
 };
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const text0 = (message) => String(message || "").trim().replace(/^\S+\s*/, ""); // a message without its command
 const date = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 const inDays = (ms) => (ms < DAY ? "less than a day" : `${Math.floor(ms / DAY)} day${ms < 2 * DAY ? "" : "s"}`);
 
@@ -36,6 +37,7 @@ export function createAlerts({
   send, // (chat, text) => Promise
   store, // { data, save() }: what must survive a restart
   hyperliquid, // optional { api, registrar?, fetch? }: warn before approvals end
+  admin, // optional chat id whose /broadcast message goes to every watching chat, for emergencies
   markets = MARKETS,
   appUrl = "https://skyfloorelysium.github.io/skyfloor/live.html",
   fromBlock = 0n,
@@ -56,7 +58,7 @@ export function createAlerts({
   const market = (asset) => markets[Number(asset)] ?? `market ${asset}`;
   const chatsOf = (account) => d.watch[account] || [];
   const planOf = (account) =>
-    (d.plans[account] ??= { active: false, refusals: 0, landed: false, floorTold: "0", approval: 0, warned: null, unbound: false, checkedApproval: 0, checkedBound: 0 });
+    (d.plans[account] ??= { active: false, refusals: 0, unanswered: 0, awaiting: null, landed: false, floorTold: "0", approval: 0, warned: null, unbound: false, checkedApproval: 0, checkedBound: 0 });
   const venueAddress = async () => (venue ??= await publicClient.readContract({ address, abi: watchAbi, functionName: "venue" }));
 
   async function tell(account, text) {
@@ -73,12 +75,15 @@ export function createAlerts({
     const a = e.args, account = getAddress(a.account), p = planOf(account), who = short(account);
     const say = caughtUp ? (text) => tell(account, text) : async () => {};
     if (e.eventName === "Opened") {
-      Object.assign(p, { active: true, refusals: 0, landed: false, floorTold: String(a.floor), warned: null, unbound: false, checkedApproval: 0, checkedBound: 0 });
+      Object.assign(p, { active: true, refusals: 0, unanswered: 0, awaiting: null, landed: false, floorTold: String(a.floor), warned: null, unbound: false, checkedApproval: 0, checkedBound: 0 });
       await say(`${who}: plan opened, ${market(a.asset)} ${a.dir > 0 ? "long" : "short"}, never below ${money(a.floor)}. The account holds ${money(a.equity)}.`);
     } else if (e.eventName === "Reset") {
       Object.assign(p, { landed: false, floorTold: String(a.floor) });
       await say(`${who}: plan restarted, never below ${money(a.floor)}. The account holds ${money(a.equity)}.`);
     } else if (e.eventName === "Rebalanced") {
+      if (p.awaiting !== null && ++p.unanswered === 3 && p.active)
+        await say(`${who}: Skyfloor's last 3 orders got no answer from Hyperliquid, so the plan may not be kept on its target. If it goes on, Elysium's connection to Hyperliquid may be down; the position can always be managed on Hyperliquid directly.`);
+      p.awaiting = String(a.cloid);
       if (a.target > 0n) p.landed = false;
       else if (!p.landed) {
         p.landed = true;
@@ -90,6 +95,9 @@ export function createAlerts({
         await say(`${who}: gains locked in. The floor is now ${money(a.floor)}.`);
       }
     } else if (e.eventName === "OrderSettled") {
+      if (p.awaiting === String(a.cloid)) p.awaiting = null;
+      if (p.unanswered >= 3) await say(`${who}: Hyperliquid answers Skyfloor's orders again.`);
+      p.unanswered = 0;
       if (a.ok) {
         if (p.refusals >= 3) await say(`${who}: orders go through again.`);
         p.refusals = 0;
@@ -221,6 +229,21 @@ export function createAlerts({
       }
       store.save();
       return send(chat, arg ? `Stopped watching ${short(drop[0])}.` : "Stopped watching everything. Send /watch 0x… to start again.");
+    }
+    if (cmd === "/broadcast" && admin !== undefined && chat === admin) {
+      const body = text0(text);
+      if (!body) return send(chat, "Send /broadcast followed by the message.");
+      const chats = [...new Set(Object.values(d.watch).flat())];
+      let sent = 0;
+      for (const c of chats) {
+        try {
+          await send(c, `Skyfloor: ${body}`);
+          sent++;
+        } catch (e) {
+          log("send failed", { chat: c, error: e.message });
+        }
+      }
+      return send(chat, `Sent to ${sent} of ${chats.length} chats.`);
     }
     if (cmd === "/status") {
       const accounts = mine();

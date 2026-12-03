@@ -2,9 +2,10 @@
 // `check` about each one, and calls `rebalance` for those that are due. Anyone can run a keeper:
 // the contract decides what a call may do, so a keeper can only make Skyfloor act on time.
 //
-// Orders that keep failing (no approval on Hyperliquid, a leverage setting too low for the plan) would
-// otherwise be sent again on every fresh reading, each one costing the keeper gas and the account a
-// result from its escrow. So the keeper backs off an account whose orders fail in a row. Orders that cut
+// Orders that keep failing (no approval on Hyperliquid, a leverage setting too low for the plan, a lane
+// that stopped answering) would otherwise be sent again on every fresh reading, each one costing the
+// keeper gas and the account a result from its escrow. So the keeper backs off an account whose orders
+// fail in a row: refused, or never answered before the next one went out. Orders that cut
 // risk keep going for longer, since in a fast market a trim can miss its limit and the next one must not
 // wait. With Hyperliquid's API configured, an account whose orders fail and whose approval there has
 // ended is left alone until its owner renews it.
@@ -48,8 +49,12 @@ export function createKeeper({
   let caughtUp = false;
 
   const streak = (account) => {
-    if (!streaks.has(account)) streaks.set(account, { fails: 0, failedAt: 0, reverts: 0, revertedAt: 0 });
+    if (!streaks.has(account)) streaks.set(account, { fails: 0, failedAt: 0, reverts: 0, revertedAt: 0, awaiting: null });
     return streaks.get(account);
+  };
+  const failed = (s) => {
+    s.fails++;
+    s.failedAt = caughtUp ? now() : 0;
   };
 
   // Catch up on the contract's events up to the latest block: which plans are open, and how their
@@ -63,10 +68,19 @@ export function createKeeper({
         const account = e.args.account;
         if (e.eventName === "Opened") { accounts.add(account); streaks.delete(account); }
         if (e.eventName === "Closed") { accounts.delete(account); streaks.delete(account); }
-        if (e.eventName === "OrderSettled") {
+        if (e.eventName === "Rebalanced") {
+          // a new order while the last one is still unanswered: that one timed out
           const s = streak(account);
+          if (s.awaiting !== null) failed(s);
+          s.awaiting = e.args.cloid;
+        }
+        if (e.eventName === "OrderSettled") {
+          // a fill always clears the streak, even a late one; a late refusal was already counted
+          const s = streak(account);
+          const awaited = s.awaiting === e.args.cloid;
+          if (awaited) s.awaiting = null;
           if (e.args.ok) s.fails = 0;
-          else { s.fails++; s.failedAt = caughtUp ? now() : 0; }
+          else if (awaited) failed(s);
         }
       }
       next = to + 1n;

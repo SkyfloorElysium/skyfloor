@@ -8,6 +8,7 @@
 //   APP_URL             the app, linked from alerts (default: the GitHub Pages app)
 //   MARKETS             names for asset ids, default "BTC:0,ETH:1,SOL:5,HYPE:159"
 //   DATA_DIR            where watched accounts are kept (default ./data)
+//   ALERTS_ADMIN_CHAT   the one chat whose /broadcast reaches every watching chat (an emergency lever)
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createPublicClient, defineChain, fallback, getAddress, http } from "viem";
@@ -50,6 +51,7 @@ const alerts = createAlerts({
   send: tg.send,
   store,
   hyperliquid: process.env.HYPERLIQUID_API ? { api: process.env.HYPERLIQUID_API } : undefined,
+  admin: process.env.ALERTS_ADMIN_CHAT ? Number(process.env.ALERTS_ADMIN_CHAT) : undefined,
   markets,
   appUrl: process.env.APP_URL || undefined,
   fromBlock: BigInt(process.env.FROM_BLOCK || 0),

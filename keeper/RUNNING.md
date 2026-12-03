@@ -41,6 +41,10 @@ It only sends public information: the contract's events and Hyperliquid's list o
 
 Run a second keeper on a different server and provider, with its own key. When both send a rebalance for the same account at once, one lands and the other reverts with `OrderPending`, costing only that transaction's gas.
 
+## In an emergency
+
+If plans trade wrongly (a fault in the contracts, the lane or the market data), stop the keepers on every server: `docker compose stop keeper`. No plan trades unless someone calls `rebalance`, so while Skyfloor's keepers are the only ones, that stops it. Anyone may still call it, so then tell the owners: from the chat set as `ALERTS_ADMIN_CHAT`, `/broadcast <message>` reaches every chat that watches an account. Owners can always stop a plan in the app, or close the position on Hyperliquid directly, and the beta limit bounds what any one account holds meanwhile.
+
 ## Update it
 
 `git pull && docker compose up -d --build`. Plans don't need a keeper running at every moment, only often enough: a restart takes seconds.

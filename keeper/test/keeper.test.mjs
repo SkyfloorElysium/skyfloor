@@ -217,3 +217,33 @@ test("with Hyperliquid's API set, an account whose orders fail and whose approva
   await rejecting(false);
   await send(owner, sky.address, sky.abi, "close", [true]);
 });
+
+test("orders that get no answer count as failures too: a lane that stopped answering is backed off", { skip }, async () => {
+  const owner = await planFor(5);
+  let clock = 3_000_000;
+  const keeper = createKeeper({ publicClient, walletClient: wallet(keeperAccount), address: sky.address, now: () => clock });
+  assert.deepEqual(await round(keeper), []);
+  await send(deployer, venue.address, venue.abi, "setAsync", [true]); // orders wait for a result that doesn't come
+  const unanswered = async (px) => {
+    await later(4); // past the contract's 3 s order timeout
+    await mark(px);
+  };
+  await mark(44);
+  assert.equal((await round(keeper)).length, 1);
+  await unanswered(44.2);
+  assert.equal((await round(keeper)).length, 1, "the first order timed out: try again");
+  await unanswered(44.4);
+  assert.equal((await round(keeper)).length, 1, "one unanswered so far");
+  await unanswered(44.6);
+  assert.deepEqual(await round(keeper), [], "two in a row: adds wait");
+  assert.equal(keeper.streaks.get(owner.address).fails, 2);
+
+  // The lane comes back: a late fill clears the streak, and the next add goes out at once.
+  const queued = await publicClient.readContract({ address: venue.address, abi: venue.abi, functionName: "queued" });
+  await send(deployer, venue.address, venue.abi, "settle", [queued - 1n]);
+  await send(deployer, venue.address, venue.abi, "setAsync", [false]);
+  await unanswered(55); // far enough up that the rule adds again
+  assert.equal((await round(keeper)).length, 1, "a fill clears it");
+  assert.equal(keeper.streaks.get(owner.address).fails, 0);
+  await send(owner, sky.address, sky.abi, "close", [false]);
+});

@@ -174,6 +174,27 @@ test("after a restart: approvals ending, renewed and ended, and a link coming un
   assert.match(status, /Approved on Hyperliquid until/);
 });
 
+test("orders that get no answer: one message after three, one when answers come back", { skip }, async () => {
+  const alerts = createAlerts({ publicClient, address: sky.address, send: deliver, store: memory });
+  await alerts.tick();
+  take();
+  await toVenue("setAsync", [true]); // orders wait for a result that doesn't come
+  for (const px of [44, 44.2, 44.4, 44.6]) {
+    await later(2); // with mark's own 2 s: past the contract's 3 s order timeout
+    await mark(px);
+    await rebalance();
+  }
+  await alerts.tick();
+  const silent = take();
+  assert.equal(silent.length, 1);
+  assert.match(silent[0].text, /^0x7099…79C8: Skyfloor's last 3 orders got no answer from Hyperliquid/);
+  const queued = await publicClient.readContract({ address: venue.address, abi: venue.abi, functionName: "queued" });
+  await toVenue("settle", [queued - 1n]); // the lane answers again, late
+  await toVenue("setAsync", [false]);
+  await alerts.tick();
+  assert.deepEqual(take().map((m) => m.text), ["0x7099…79C8: Hyperliquid answers Skyfloor's orders again."]);
+});
+
 test("/stop ends the messages; a chat watches at most ten accounts", { skip }, async () => {
   const alerts = createAlerts({ publicClient, address: sky.address, send: deliver, store: memory });
   await alerts.onMessage(CHAT, "/stop");
@@ -186,6 +207,19 @@ test("/stop ends the messages; a chat watches at most ten accounts", { skip }, a
   assert.equal(take().length, MAX_WATCH);
   await alerts.onMessage(9, `/watch 0x${"ab".repeat(20)}`);
   assert.match(take()[0].text, /already watches 10 accounts/);
+});
+
+test("in an emergency the admin chat reaches every watching chat, and nobody else can", { skip }, async () => {
+  const ADMIN = 1;
+  const alerts = createAlerts({ publicClient, address: sky.address, send: deliver, store: memory, admin: ADMIN });
+  take();
+  await alerts.onMessage(9, "/broadcast hello everyone");
+  assert.deepEqual(take(), [{ chat: 9, text: HELP }], "to anyone else it's an unknown command");
+  await alerts.onMessage(ADMIN, "/broadcast Stop your plans in the app: we found a fault.");
+  assert.deepEqual(take(), [
+    { chat: 9, text: "Skyfloor: Stop your plans in the app: we found a fault." },
+    { chat: ADMIN, text: "Sent to 1 of 1 chats." },
+  ]);
 });
 
 test("money reads like the app", () => {

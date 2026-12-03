@@ -7,6 +7,7 @@ export const skyfloorAbi = parseAbi([
   "function venue() view returns (address)",
   "event Opened(address indexed account, uint32 asset, int8 dir, (uint64 maxLoss, uint64 startLev, uint64 cap, uint64 band, bool lock) plan, uint256 equity, uint256 floor)",
   "event Closed(address indexed account, bool flatten)",
+  "event Rebalanced(address indexed account, uint128 indexed cloid, int256 equity, uint256 floor, int256 exposure, uint256 target, bool isBuy, uint256 size)",
   "event OrderSettled(address indexed account, uint128 indexed cloid, bool ok, int256 filled)",
   "error OrderPending()",
   "error ReadingBeforeLastOrder()",
