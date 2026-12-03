@@ -22,6 +22,34 @@ jobs:
       - run: npm ci
       - run: node --test test/*.test.mjs
 
+  keeper-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: The keeper's image starts, gets past a dead RPC and answers /health
+        working-directory: keeper
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker build -t skyfloor-keeper .
+          anvil --port 8545 --silent &
+          sleep 2
+          # anvil's public development mnemonic: this account only exists on the local chain
+          KEY=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 2)
+          docker run -d --name keeper --network host \
+            -e RPC_URL=http://127.0.0.1:1,http://127.0.0.1:8545 -e CHAIN_ID=31337 -e KEEPER_KEY="$KEY" \
+            -e SKYFLOOR_ADDRESS=0x000000000000000000000000000000000000dEaD -e HEALTH_PORT=8080 \
+            skyfloor-keeper
+          for i in $(seq 30); do curl -sf localhost:8080/health >/dev/null && break; sleep 1; done
+          docker logs keeper
+          curl -sf localhost:8080/health | tee /dev/stderr | grep -q '"ok":true'
+          # the same check docker-compose.yml runs inside the container
+          docker exec keeper node -e "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
