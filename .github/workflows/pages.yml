@@ -35,7 +35,7 @@ jobs:
       - name: Fetch fresh prices from Hyperliquid
         run: node tools/fetch-hl.mjs site/data
       - name: Check the data and the simulator against it
-        run: node --test test/*.test.mjs
+        run: node --test test/data.test.mjs test/sim.test.mjs test/paper.test.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
