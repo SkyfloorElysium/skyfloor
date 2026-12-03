@@ -3,6 +3,8 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {Deploy} from "../script/Deploy.s.sol";
+import {DeployDemo} from "../script/DeployDemo.s.sol";
+import {DemoVenue} from "../src/demo/DemoVenue.sol";
 import {Skyfloor} from "../src/Skyfloor.sol";
 import {ElysiumVenue} from "../src/elysium/ElysiumVenue.sol";
 
@@ -24,5 +26,16 @@ contract DeployTest is Test {
         assertEq(sky.minOrder(), 11e18);
         assertEq(sky.orderTimeout(), 3);
         assertEq(sky.maxExposure(), 10_000e18, "the beta's position limit");
+    }
+
+    function test_DeploysTheDemoOnTestMoneyWithTheRealRule() public {
+        vm.setEnv("DEMO_FEEDER", vm.toString(address(0xFEED)));
+        Skyfloor sky = new DeployDemo().run();
+        DemoVenue venue = DemoVenue(address(sky.venue()));
+        assertEq(venue.feeder(), address(0xFEED));
+        assertEq(venue.feeRate(), 0.00045e18);
+        assertEq(sky.maxAge(), 60);
+        assertEq(sky.maxExposure(), 10_000e18);
+        assertEq(sky.minOrder(), 11e18);
     }
 }

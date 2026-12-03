@@ -7,14 +7,14 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPublicClient, http } from "viem";
-import { differences, entryFor, readDeployment } from "../tools/deployment.mjs";
+import { differences, entryFor, readDemo, readDeployment } from "../tools/deployment.mjs";
 
 const built = existsSync(new URL("../contracts/out/Skyfloor.sol/Skyfloor.json", import.meta.url));
 const hasAnvil = spawnSync("anvil", ["--version"]).status === 0;
 const skip = !built ? "build the contracts first (forge build)" : !hasAnvil ? "anvil is not installed" : false;
 const port = 20545 + Math.floor(Math.random() * 1000);
 const rpc = `http://127.0.0.1:${port}`;
-let anvil, dir, info;
+let anvil, dir, info, demo;
 
 before(async () => {
   if (skip) return;
@@ -26,6 +26,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), "deployment-"));
   const chain = new URL("../e2e/chain.mjs", import.meta.url).pathname;
   info = JSON.parse(execFileSync("node", [chain, "setup-elysium", rpc, join(dir, "e2e.json")], { encoding: "utf8" }).trim().split("\n").pop());
+  demo = JSON.parse(execFileSync("node", [chain, "setup", rpc, join(dir, "demo.json")], { encoding: "utf8" }).trim().split("\n").pop());
 });
 after(() => {
   anvil?.kill();
@@ -65,4 +66,16 @@ test("--check finds an entry that no longer matches its chain", { skip }, async 
   const ok = spawnSync("node", [new URL("../tools/deployment.mjs", import.meta.url).pathname, "--check", "--out", file], { encoding: "utf8" });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /1 network\(s\) match their chains/);
+});
+
+test("the demo's entry: a Skyfloor on a demo venue, refused for a real one and the other way round", { skip }, async () => {
+  const { entry, d } = await entryFor({ demo: true, rpc, skyfloor: demo.skyfloor, "public-rpc": "https://rpc.example", id: "local-demo", name: "Local · test money", names: "HYPE:159,BTC:0" });
+  assert.equal(entry.testVenue, true);
+  assert.equal(entry.venue.toLowerCase(), demo.venue.toLowerCase());
+  assert.deepEqual(entry.assets, { HYPE: 159, BTC: 0 });
+  assert.ok(d.feeder);
+  assert.deepEqual(await differences({ ...entry, rpc }), []);
+  assert.match((await differences({ ...entry, rpc, venue: info.venue }))[0], /^local-demo: venue 0x/);
+  await assert.rejects(readDemo({ rpc, skyfloor: info.skyfloor }), /is not a demo venue/);
+  await assert.rejects(readDeployment({ rpc, skyfloor: demo.skyfloor }), "a demo is not the real thing");
 });

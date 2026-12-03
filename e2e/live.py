@@ -239,7 +239,7 @@ async def scenario(kind):
 
 async def main():
     await scenario("mock")
-    print("e2e, mock venue: connect, allow, fund, open, trim, restart, stop: all passed")
+    print("e2e, demo venue (test money): connect, allow, fund, open, trim, restart, stop: all passed")
     await scenario("elysium")
     print("e2e, Elysium venue: connect, link, approve on Hyperliquid, fix settings, open, fill, trim, rebind, renew, stop and sell: all passed")
 

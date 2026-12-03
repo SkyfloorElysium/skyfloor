@@ -2,13 +2,16 @@
 # (copy .env.example). Docker starts it again whenever it exits, which it does by itself after five
 # minutes without a successful round. /health is published for an outside monitor; see RUNNING.md.
 # The Telegram alerts run beside it once TELEGRAM_BOT_TOKEN is set: `docker compose --profile alerts up -d`.
+# The test-money demo adds its price feeder: `docker compose --profile demo up -d` (see DEMO.md). To run the
+# demo beside the real thing on one server, give it its own settings and name:
+# `ENV_FILE=.env.demo PUBLISH_PORT=8081 docker compose -p skyfloor-demo --profile demo up -d`.
 services:
   keeper:
     build: .
     restart: unless-stopped
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     ports:
-      - "8080:8080"
+      - "${PUBLISH_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 30s
@@ -26,11 +29,23 @@ services:
     command: ["node", "src/alerts-main.js"]
     profiles: ["alerts"]
     restart: unless-stopped
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     environment:
       DATA_DIR: /data
     volumes:
       - alerts-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  feeder:
+    build: .
+    command: ["node", "src/feeder-main.js"]
+    profiles: ["demo"]
+    restart: unless-stopped
+    env_file: ${ENV_FILE:-.env}
     logging:
       driver: json-file
       options:

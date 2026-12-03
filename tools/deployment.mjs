@@ -6,9 +6,12 @@
 //   node tools/deployment.mjs --rpc <url> --skyfloor <address> --public-rpc <url> --id elysium --name Elysium
 //        [--hyperliquid Mainnet|Testnet] [--names HYPE:159,BTC:0] [--escrow 0.01] [--explorer <url>]
 //        [--alerts-bot <username>] [--from-block <n>] [--out site/deployments.json]
+//   node tools/deployment.mjs --demo --rpc <url> --skyfloor <address> --public-rpc <url> --id elysium-demo
+//        --name "Elysium · test money" --names HYPE:159,BTC:0,ETH:1,SOL:5 [--explorer <url>] [--alerts-bot <username>]
 //   node tools/deployment.mjs --check [--out site/deployments.json]
 //
-// --rpc may be a private endpoint; only --public-rpc goes into the file, for the app. Market names come
+// --demo publishes the test-money demo (DemoVenue): its markets are the ones --names lists, which the feeder
+// posts prices for. --rpc may be a private endpoint; only --public-rpc goes into the file, for the app. Market names come
 // from Hyperliquid's list of markets unless --names gives them. --check reads every entry back from
 // its own public RPC and exits 1 on any difference.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -26,6 +29,7 @@ const venueAbi = parseAbi([
   "function registrar() view returns (address)",
   "function markets() view returns (uint32[])",
 ]);
+const demoAbi = parseAbi(["function feeder() view returns (address)"]);
 const HL = {
   Mainnet: { api: "https://api.hyperliquid.xyz", app: "https://app.hyperliquid.xyz" },
   Testnet: { api: "https://api.hyperliquid-testnet.xyz", app: "https://app.hyperliquid-testnet.xyz" },
@@ -88,7 +92,46 @@ export async function readDeployment({ rpc, skyfloor, fromBlock }) {
   };
 }
 
+// The same for the demo: a Skyfloor on a DemoVenue, which has a feeder instead of a registrar and markets.
+export async function readDemo({ rpc, skyfloor, fromBlock }) {
+  const client = createPublicClient({ transport: http(rpc) });
+  skyfloor = getAddress(skyfloor);
+  const venue = getAddress(await client.readContract({ address: skyfloor, abi: skyAbi, functionName: "venue" }));
+  const feeder = await client.readContract({ address: venue, abi: demoAbi, functionName: "feeder" }).catch(() => null);
+  if (!feeder) throw new Error(`${venue} is not a demo venue`);
+  return {
+    chainId: await client.getChainId(),
+    skyfloor,
+    venue,
+    feeder: getAddress(feeder),
+    fromBlock: fromBlock !== undefined ? Number(fromBlock) : Number(await deployedAt(client, skyfloor)),
+  };
+}
+
+async function demoEntryFor(o) {
+  const d = await readDemo({ rpc: o.rpc, skyfloor: o.skyfloor, fromBlock: o["from-block"] });
+  if (!o.names) throw new Error("--names: the markets the feeder posts, e.g. HYPE:159,BTC:0");
+  if (!/^https?:\/\//.test(o["public-rpc"] || "")) throw new Error("--public-rpc: the RPC URL the app may publish");
+  const assets = Object.fromEntries(String(o.names).split(",").map((p) => p.split(":")).map(([n, id]) => [n.trim(), Number(id)]));
+  const entry = {
+    id: o.id,
+    name: o.name,
+    chainId: d.chainId,
+    rpc: o["public-rpc"],
+    ...(o.explorer ? { explorer: o.explorer } : {}),
+    skyfloor: d.skyfloor,
+    venue: d.venue,
+    testVenue: true,
+    ...(o["alerts-bot"] ? { alertsBot: o["alerts-bot"] } : {}),
+    fromBlock: d.fromBlock,
+    assets,
+  };
+  if (!entry.id || !entry.name) throw new Error("--id and --name name the network in the app");
+  return { entry, d };
+}
+
 export async function entryFor(o) {
+  if (o.demo) return demoEntryFor(o);
   const d = await readDeployment({ rpc: o.rpc, skyfloor: o.skyfloor, fromBlock: o["from-block"] });
   const chain = o.hyperliquid || "Mainnet";
   if (!HL[chain]) throw new Error("--hyperliquid is Mainnet or Testnet");
@@ -115,8 +158,14 @@ export async function entryFor(o) {
 
 // Every difference between a published entry and its chain, as readable lines.
 export async function differences(entry) {
-  const d = await readDeployment({ rpc: entry.rpc, skyfloor: entry.skyfloor, fromBlock: entry.fromBlock });
   const out = [];
+  if (entry.testVenue) {
+    const d = await readDemo({ rpc: entry.rpc, skyfloor: entry.skyfloor, fromBlock: entry.fromBlock });
+    if (d.chainId !== entry.chainId) out.push(`${entry.id}: chain ${d.chainId}, the file says ${entry.chainId}`);
+    if (d.venue !== getAddress(entry.venue)) out.push(`${entry.id}: venue ${d.venue}, the file says ${entry.venue}`);
+    return out;
+  }
+  const d = await readDeployment({ rpc: entry.rpc, skyfloor: entry.skyfloor, fromBlock: entry.fromBlock });
   if (d.chainId !== entry.chainId) out.push(`${entry.id}: chain ${d.chainId}, the file says ${entry.chainId}`);
   if (d.venue !== getAddress(entry.venue)) out.push(`${entry.id}: venue ${d.venue}, the file says ${entry.venue}`);
   const listed = Object.values(entry.assets || {}).map(Number).sort((a, b) => a - b);
@@ -138,6 +187,10 @@ async function main() {
   const { entry, d } = await entryFor(o);
   doc.networks = [...doc.networks.filter((n) => n.id !== entry.id), entry];
   writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
+  if (o.demo) {
+    console.log(`${entry.name}: Skyfloor ${d.skyfloor} on the demo venue ${d.venue}; prices posted by ${d.feeder}; from block ${d.fromBlock}`);
+    return;
+  }
   console.log(`${entry.name}: Skyfloor ${d.skyfloor}, venue ${d.venue}, registrar ${d.registrar}`);
   console.log(`  markets ${Object.entries(entry.assets).map(([n, id]) => `${n} ${id}`).join(", ")}; from block ${d.fromBlock}; position limit ${d.maxExposure / 10n ** 18n} USD`);
   console.log(`  Users approve ${d.registrar} on Hyperliquid. Check it is the signer you run or chose.`);

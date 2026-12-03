@@ -477,6 +477,10 @@ if (!net) {
   limit = await pub.readContract({ address: net.skyfloor, abi: skyAbi, functionName: "maxExposure" }).then(num, () => 0);
   $("#title").textContent = "Leverage with a floor";
   $("#where").innerHTML = `Skyfloor contract on ${esc(net.name)}: <span class="addr">${esc(net.skyfloor)}</span>`;
+  if (net.testVenue) {
+    // the demo: the real contract and rule, on test money that follows Hyperliquid's prices
+    $("#connectCard").querySelector("p").textContent = "This is the demo: Skyfloor's real contract and rule, trading test money at Hyperliquid's live prices. Connect any wallet; you'll get test dollars to try a plan with.";
+  }
   const h = net.venueKind === "elysium" && net.hyperliquid;
   if (h && /^https:\/\//.test(h.api) && ["Mainnet", "Testnet"].includes(h.chain))
     hl = { api: h.api.replace(/\/$/, ""), chain: h.chain, app: (h.app || (h.chain === "Mainnet" ? "https://app.hyperliquid.xyz" : "https://app.hyperliquid-testnet.xyz")).replace(/\/$/, "") };

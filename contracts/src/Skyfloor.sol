@@ -186,7 +186,7 @@ contract Skyfloor is IVenueCallback {
         out = new Check[](accounts.length);
         for (uint256 i = 0; i < accounts.length; i++) {
             try this.check(accounts[i]) returns (bool due, uint256 floor, int256 exposure, uint256 target) {
-                out[i] = Check(true, due, floor, exposure, target);
+                out[i] = Check({ok: true, due: due, floor: floor, exposure: exposure, target: target});
             } catch {}
         }
     }

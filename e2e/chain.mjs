@@ -1,7 +1,7 @@
 // Local chain helper for the app's end-to-end test: deploys Skyfloor to anvil behind either the mock
 // venue or the real Elysium venue (with a mock lane and mock HyperCore behind it), moves the price, runs
 // keeper rounds and settles orders. Usage:
-//   node e2e/chain.mjs setup <rpc> <deployments.json>           mock venue; orders fill at once
+//   node e2e/chain.mjs setup <rpc> <deployments.json>           the demo venue (test money); orders fill at once
 //   node e2e/chain.mjs setup-elysium <rpc> <deployments.json>   ElysiumVenue, links and the lane
 //   node e2e/chain.mjs mark <deployments.json> <price>          set the HYPE mark price (after a 2 s clock step)
 //   node e2e/chain.mjs keeper <deployments.json>                one keeper round
@@ -54,11 +54,13 @@ if (cmd === "setup") {
   const { pub, wallet } = clients(a1);
   await waitForChain(pub);
   const deploy = deployer_(pub, wallet);
-  const venue = await deploy("MockVenue", []);
-  // A reading may be 60 seconds old here, not 5: the mock's price only gets a new time when the test sets
-  // one, and starting Chrome on a CI runner can take longer than 5 seconds. Staleness has unit tests.
+  // The public demo's venue (test money, posted prices), with the deployer as its feeder and no fee, so
+  // the numbers on screen stay round.
+  const venue = await deploy("DemoVenue", [deployer.address, 0n]);
+  // A reading may be 60 seconds old here, as in the demo: a price only gets a new time when the feeder
+  // (here the test) posts one, and starting Chrome on a CI runner can take longer than 5 seconds.
   const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n, 0n]);
-  for (const [asset, price] of [[159, 40], [0, 90000]]) await call(pub, wallet, venue, "MockVenue", "setMark", [asset, wad(price)]);
+  await call(pub, wallet, venue, "DemoVenue", "setMarks", [[159, 0], [wad(40), wad(90000)]]);
   const config = { networks: [{ id: "local", name: "Local test chain", chainId: 31337, rpc: a1, skyfloor, venue, testVenue: true, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } }] };
   writeFileSync(a2, JSON.stringify(config, null, 2));
   console.log(JSON.stringify({ skyfloor, venue, user: user.address }));
@@ -110,7 +112,7 @@ if (cmd === "setup") {
       await call(pub, wallet, net.hc, "MockHyperCore", "setMark", [159, BigInt(Math.round(Number(a2) * 1e4))]);
       await stamp(pub, wallet, net, Date.now());
     } else {
-      await call(pub, wallet, net.venue, "MockVenue", "setMark", [159, wad(a2)]);
+      await call(pub, wallet, net.venue, "DemoVenue", "setMarks", [[159], [wad(a2)]]);
     }
     console.log("mark", a2);
   } else if (cmd === "settle") {
