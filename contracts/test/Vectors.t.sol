@@ -25,6 +25,7 @@ contract VectorsTest is Test {
         uint256[] memory cap = j.readUintArray(".cap");
         uint256[] memory band = j.readUintArray(".band");
         bool[] memory lock = j.readBoolArray(".lock");
+        uint256[] memory maxTarget = j.readUintArray(".maxTarget");
         uint256[] memory newFloor = j.readUintArray(".newFloor");
         uint256[] memory newTop = j.readUintArray(".newTop");
         uint256[] memory target = j.readUintArray(".target");
@@ -37,7 +38,7 @@ contract VectorsTest is Test {
                 uint64(maxLoss[i]), uint64(startLev[i]), uint64(cap[i]), uint64(band[i]), lock[i]
             );
             (uint256 f, uint256 t, uint256 tg, bool tr) =
-                SkyfloorMath.decide(int256(equity[i]), floor[i], top[i], exposure[i], p, 10e18);
+                SkyfloorMath.decide(int256(equity[i]), floor[i], top[i], exposure[i], p, 10e18, maxTarget[i]);
             string memory at = vm.toString(i);
             assertApproxEqAbs(f, newFloor[i], 1e9, string.concat("floor #", at));
             assertApproxEqAbs(t, newTop[i], 1e9, string.concat("top #", at));
@@ -58,7 +59,7 @@ contract VectorsTest is Test {
     function replay(string memory j, string memory id) internal {
         string memory k = string.concat(".", id);
         MockVenue venue = new MockVenue();
-        Skyfloor sky = new Skyfloor(venue, j.readUint(".minOrder"), 0.01e18, 0.05e18, 5, 3);
+        Skyfloor sky = new Skyfloor(venue, j.readUint(".minOrder"), 0.01e18, 0.05e18, 5, 3, 0);
         address user = makeAddr(id);
         venue.fund(user, ASSET, 1000e18);
         venue.setAgent(user, address(sky), true);

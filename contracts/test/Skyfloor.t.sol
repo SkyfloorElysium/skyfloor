@@ -16,7 +16,7 @@ contract SkyfloorTest is Test {
     function setUp() public {
         vm.warp(1_760_000_000);
         venue = new MockVenue();
-        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3);
+        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3, 0);
         venue.fund(ALICE, HYPE, 1000e18);
         venue.setAgent(ALICE, address(sky), true);
         venue.setMark(HYPE, 40e18);
@@ -62,6 +62,32 @@ contract SkyfloorTest is Test {
         assertEq(target, 1200e18);
         assertTrue(sky.rebalance(ALICE));
         assertApproxEqRel(uint256(size()) * 38, 1200e18, 1e9);
+    }
+
+    function test_TheBetaLimitCapsThePositionAndStillCutsRisk() public {
+        Skyfloor capped = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3, 1500e18);
+        venue.setAgent(ALICE, address(capped), true);
+        vm.prank(ALICE);
+        capped.open(HYPE, 1, balanced(false)); // the rule wants $2,000; the deployment allows $1,500
+        assertEq(size(), 37.5e18, "$1,500 of HYPE at $40");
+
+        move(44e18); // +10%: the rule wants $3,000 or more, the limit still says $1,500
+        (bool due,,, uint256 target) = capped.check(ALICE);
+        assertEq(target, 1500e18);
+        assertFalse(due, "at the limit, nothing to add, and no keeper is called for nothing");
+        assertFalse(capped.rebalance(ALICE));
+
+        move(36e18); // the cushion shrinks below what the limit allows: trims work as before
+        (due,,, target) = capped.check(ALICE);
+        assertTrue(due);
+        assertLt(target, 1500e18);
+        assertTrue(capped.rebalance(ALICE));
+        assertApproxEqRel(uint256(size()) * 36, target, 1e9);
+    }
+
+    function test_TheBetaLimitCanNotSitBelowTheSmallestOrder() public {
+        vm.expectRevert();
+        new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3, 5e18);
     }
 
     function test_SmallMoveStaysInsideTheBand() public {

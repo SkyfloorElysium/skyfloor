@@ -57,7 +57,7 @@ if (cmd === "setup") {
   const venue = await deploy("MockVenue", []);
   // A reading may be 60 seconds old here, not 5: the mock's price only gets a new time when the test sets
   // one, and starting Chrome on a CI runner can take longer than 5 seconds. Staleness has unit tests.
-  const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n]);
+  const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n, 0n]);
   for (const [asset, price] of [[159, 40], [0, 90000]]) await call(pub, wallet, venue, "MockVenue", "setMark", [asset, wad(price)]);
   const config = { networks: [{ id: "local", name: "Local test chain", chainId: 31337, rpc: a1, skyfloor, venue, testVenue: true, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } }] };
   writeFileSync(a2, JSON.stringify(config, null, 2));
@@ -79,7 +79,7 @@ if (cmd === "setup") {
   const next = getContractAddress({ from: deployer.address, nonce: BigInt(nonce + 1) });
   const registrar = "0x0000000000000000000000000000000000005161";
   const venue = await deploy("ElysiumVenue", [lane, clock, "0x0000000000000000000000000000000000000800", next, registrar, [159, 0]]);
-  const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n]);
+  const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n, wad(5000)]); // a beta limit that doesn't bind at $1,000
   if (skyfloor.toLowerCase() !== next.toLowerCase()) throw new Error("Skyfloor didn't land where the venue expects it");
   await call(pub, wallet, hc, "MockHyperCore", "list", [159, 2, 400_000n]); // HYPE at $40
   await call(pub, wallet, hc, "MockHyperCore", "list", [0, 5, 900_000n]); // BTC at $90,000

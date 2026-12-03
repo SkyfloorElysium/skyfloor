@@ -139,7 +139,7 @@ contract InvariantsTest is Test {
     function setUp() public {
         vm.warp(1_760_000_000);
         venue = new MockVenue();
-        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3);
+        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3, 0);
         venue.fund(address(0xA11CE), 159, 1000e18);
         venue.setAgent(address(0xA11CE), address(sky), true);
         venue.setMark(159, 40e18);

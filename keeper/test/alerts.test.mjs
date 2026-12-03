@@ -62,7 +62,7 @@ before(async () => {
     return (await publicClient.waitForTransactionReceipt({ hash })).contractAddress;
   };
   venue = { address: await deploy("MockVenue", []), abi: artifact("MockVenue").abi };
-  sky = { address: await deploy("Skyfloor", [venue.address, wad(10), wad(0.01), wad(0.05), 5n, 3n]), abi: artifact("Skyfloor").abi };
+  sky = { address: await deploy("Skyfloor", [venue.address, wad(10), wad(0.01), wad(0.05), 5n, 3n, 0n]), abi: artifact("Skyfloor").abi };
   await toVenue("fund", [owner.address, HYPE, wad(1000)]);
   await toVenue("setAgent", [owner.address, sky.address, true]);
   await mark(40);

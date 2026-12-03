@@ -43,10 +43,12 @@
   // the floor F, the last recorded high `top`, the current exposure `cur` (dollars in the plan's
   // direction) and the plan, it returns the new floor, the new recorded high, the target exposure and
   // whether to trade to it.
-  function decide(E, F, top, cur, plan, minOrder) {
+  // maxTarget: the largest position a deployment allows, in dollars (the contract's maxExposure); 0 for none.
+  function decide(E, F, top, cur, plan, minOrder, maxTarget = 0) {
     if (plan.lock && E >= top * (1 + LOCK_STEP)) { top = E; F = Math.max(F, (1 - plan.maxLoss) * top); }
     const cushion = E - F;
     let target = cushion > 0 ? Math.min((cushion * plan.startLev) / plan.maxLoss, plan.cap * E) : 0;
+    if (maxTarget > 0 && target > maxTarget) target = maxTarget;
     if (target < minOrder) target = 0;
     const dev = Math.abs(cur - target);
     const trade = target === 0 ? cur !== 0 : dev > plan.band * target && dev >= minOrder;

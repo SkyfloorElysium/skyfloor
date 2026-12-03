@@ -223,6 +223,7 @@ function abis() {
     `function reset(${plan} plan)`,
     `function positionOf(address account) view returns ((${plan} plan, uint32 asset, int8 dir, bool active, uint64 pendingSince, uint64 validAfter, uint128 pending, uint256 floor, uint256 top))`,
     "function check(address account) view returns (bool due, uint256 floor, int256 exposure, uint256 target)",
+    "function maxExposure() view returns (uint256)",
     `event Opened(address indexed account, uint32 asset, int8 dir, ${plan} plan, uint256 equity, uint256 floor)`,
     "event Rebalanced(address indexed account, uint128 indexed cloid, int256 equity, uint256 floor, int256 exposure, uint256 target, bool isBuy, uint256 size)",
     "event FloorRaised(address indexed account, uint256 floor)",
@@ -316,13 +317,16 @@ $("#planForm").addEventListener("input", (e) => {
   planNote();
 });
 let lastEquity = 0, mode = "open", changing = false;
+let limit = 0; // the deployment's largest position in dollars during the beta, 0 for none
 function planNote() {
   const E = lastEquity, F = (1 - st.maxLoss) * E;
+  const first = limit ? Math.min(st.startLev * E, limit) : st.startLev * E;
+  const beta = limit ? ` During the beta, Skyfloor keeps any position at or under ${money(limit)}.` : "";
   if (mode === "plan") {
-    $("#planNote").textContent = `Restarting sets the floor ${pc(st.maxLoss)} below today's ${money(E)}: ${money(F)}, and moves the position to ${lv(st.startLev)}, up to ${lv(st.cap)} after gains. The new floor can be lower than the current one.`;
+    $("#planNote").textContent = `Restarting sets the floor ${pc(st.maxLoss)} below today's ${money(E)}: ${money(F)}, and moves the position to ${lv(E > 0 ? first / E : st.startLev)}, up to ${lv(st.cap)} after gains. The new floor can be lower than the current one.${beta}`;
   } else {
     $("#planNote").textContent = E > 0
-      ? `With ${money(E)} in the account: floor ${money(F)}, a first position of ${money(st.startLev * E)} (${lv(st.startLev)}), up to ${lv(st.cap)} after gains.`
+      ? `With ${money(E)} in the account: floor ${money(F)}, a first position of ${money(first)} (${lv(first / E)}), up to ${lv(st.cap)} after gains.${beta}`
       : "Fund the account to see what this plan opens.";
   }
   updateOpen();
@@ -658,6 +662,7 @@ if (!net) {
   chain = V.defineChain({ id: net.chainId, name: net.name, nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 }, rpcUrls: { default: { http: [net.rpc] } } });
   pub = V.createPublicClient({ chain, transport: V.http(net.rpc), pollingInterval: 500 });
   $("#net").textContent = net.name;
+  limit = await pub.readContract({ address: net.skyfloor, abi: skyAbi, functionName: "maxExposure" }).then(num, () => 0);
   $("#title").textContent = "Leverage with a floor";
   $("#where").innerHTML = `Skyfloor contract on ${esc(net.name)}: <span class="addr">${esc(net.skyfloor)}</span>`;
   const h = net.venueKind === "elysium" && net.hyperliquid;

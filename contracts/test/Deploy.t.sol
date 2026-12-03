@@ -23,5 +23,6 @@ contract DeployTest is Test {
         assertEq(venue.markets().length, 4);
         assertEq(sky.minOrder(), 11e18);
         assertEq(sky.orderTimeout(), 3);
+        assertEq(sky.maxExposure(), 10_000e18, "the beta's position limit");
     }
 }

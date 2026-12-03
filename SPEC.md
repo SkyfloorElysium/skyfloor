@@ -38,6 +38,7 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 - Every order carries a limit price: within `slippage` (1%) of the mark for orders that add risk, and within `protectSlippage` (5%) for orders that cut it. The data is a few hundred milliseconds old by the time an order lands, and in a crash a tight limit on a trim would leave the position unprotected, while an add that misses is harmless.
 - Plans must stay inside these bounds: max loss 1% to 90%, start leverage at least 0.1×, cap from the start leverage up to 15×, multiplier at most 50, band 1% to 50%.
 - A plan can only open on an account that holds no position in that market.
+- A beta limit, `maxExposure`, fixed at deployment: no account's position grows past it (the deploy script's default is $10,000; 0 removes it). It sits inside the rule (`decide` in the contract and the simulator alike), so a plan at the limit isn't due and no keeper is called for nothing, while trims work as before. It bounds what a mistake in the contracts or the lane could cost any one account in the first weeks on mainnet. The app says so in the plan's note.
 - If someone trades the account by hand, the next rebalance trades back toward the rule's target, turning a wrong-way position around if needed.
 
 ## The Elysium adapter

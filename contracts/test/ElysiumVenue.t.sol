@@ -39,7 +39,7 @@ contract ElysiumVenueTest is Test {
         // venue for the address Skyfloor will get next.
         address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
         venue = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR, markets());
-        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3);
+        sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3, 0);
         assertEq(address(sky), next);
 
         hc.list(BTC, 5, 987_654); // $98,765.4

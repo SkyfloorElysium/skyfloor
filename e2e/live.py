@@ -135,6 +135,7 @@ async def elysium_flow(page, cfg, hl):
     await expect(page.locator("#agentNote")).to_contain_text("0.01 HYPE")
     await expect(page.locator("#fundNote")).to_contain_text("$1,000")
     await expect(page.locator("#stepFund")).to_have_class("done")
+    await expect(page.locator("#planNote")).to_contain_text("a first position of $2,000 (2×), up to 3× after gains. During the beta, Skyfloor keeps any position at or under $5,000.")
     await expect(page.locator("#marketMsg")).to_contain_text("HYPE is on isolated margin", timeout=10000)
     await expect(page.locator("#marketActions a")).to_have_attribute("href", "https://app.hyperliquid.test/trade/HYPE")
 

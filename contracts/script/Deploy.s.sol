@@ -23,6 +23,8 @@ import {IElysiumLane, IElysiumData} from "../src/elysium/IElysiumLane.sol";
 ///   SKYFLOOR_PROTECT_SLIPPAGE limit distance for orders that cut risk (default 0.05e18)
 ///   SKYFLOOR_MAX_AGE          seconds a Hyperliquid reading may lag (default 5)
 ///   SKYFLOOR_ORDER_TIMEOUT    seconds an unanswered order blocks the next one (default 3)
+///   SKYFLOOR_MAX_EXPOSURE     largest position for any account, USD, 18 decimals (default 10_000e18 for the
+///                             beta; 0 for no limit)
 /// forge script script/Deploy.s.sol --rpc-url $ELYSIUM_RPC_URL --account deployer --broadcast
 contract Deploy is Script {
     function run() external returns (Skyfloor sky) {
@@ -32,6 +34,7 @@ contract Deploy is Script {
         uint256 protect = vm.envOr("SKYFLOOR_PROTECT_SLIPPAGE", uint256(0.05e18));
         uint256 maxAge = vm.envOr("SKYFLOOR_MAX_AGE", uint256(5));
         uint256 timeout = vm.envOr("SKYFLOOR_ORDER_TIMEOUT", uint256(3));
+        uint256 maxExposure = vm.envOr("SKYFLOOR_MAX_EXPOSURE", uint256(10_000e18));
 
         vm.startBroadcast();
         if (venue == address(0)) {
@@ -55,7 +58,7 @@ contract Deploy is Script {
             );
             console.log("ElysiumVenue deployed at", venue);
         }
-        sky = new Skyfloor(IVenue(venue), minOrder, slippage, protect, maxAge, timeout);
+        sky = new Skyfloor(IVenue(venue), minOrder, slippage, protect, maxAge, timeout, maxExposure);
         vm.stopBroadcast();
         console.log("Skyfloor deployed at", address(sky));
     }

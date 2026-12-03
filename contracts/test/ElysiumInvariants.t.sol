@@ -147,7 +147,7 @@ contract ElysiumInvariantsTest is Test {
         uint32[] memory listed = new uint32[](1);
         listed[0] = 159; // HYPE
         venue = new ElysiumVenue(lane, clock, address(0x800), next, address(0x5161), listed);
-        sky = new Skyfloor(venue, 11e18, 0.01e18, 0.05e18, 5, 3);
+        sky = new Skyfloor(venue, 11e18, 0.01e18, 0.05e18, 5, 3, 0);
         hc.list(159, 2, 400_000);
         hc.fund(USER, 1000e6);
         hc.setFeeRate(0.0008e18);

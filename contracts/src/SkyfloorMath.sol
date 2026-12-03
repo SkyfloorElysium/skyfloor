@@ -21,14 +21,20 @@ library SkyfloorMath {
     /// @param top the last high recorded for lock in gains
     /// @param exposure current position in dollars, positive in the plan's direction
     /// @param minOrder smallest order worth sending
+    /// @param maxTarget largest position the deployment allows, in dollars; 0 for no limit
     /// @return newFloor floor after lifting it to a new high, if the plan locks gains
     /// @return newTop the recorded high after this reading
     /// @return target exposure the rule wants: multiplier x cushion, capped, or 0 below the minimum
     /// @return trade whether the position is far enough from the target to trade
-    function decide(int256 equity, uint256 floor, uint256 top, int256 exposure, Plan memory p, uint256 minOrder)
-        internal
-        pure
-        returns (uint256 newFloor, uint256 newTop, uint256 target, bool trade)
+    function decide(
+        int256 equity,
+        uint256 floor,
+        uint256 top,
+        int256 exposure,
+        Plan memory p,
+        uint256 minOrder,
+        uint256 maxTarget
+    ) internal pure returns (uint256 newFloor, uint256 newTop, uint256 target, bool trade)
     {
         newFloor = floor;
         newTop = top;
@@ -47,6 +53,7 @@ library SkyfloorMath {
             target = (e - newFloor) * p.startLev / p.maxLoss;
             uint256 capped = e * p.cap / WAD;
             if (capped < target) target = capped;
+            if (maxTarget != 0 && target > maxTarget) target = maxTarget;
             if (target < minOrder) target = 0;
         }
         if (target == 0) return (newFloor, newTop, 0, exposure != 0);

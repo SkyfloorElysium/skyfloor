@@ -22,18 +22,19 @@ function wad(x) {
 
 // decide(): random states, including floors above the account value and positions held the wrong way.
 const MIN = 10;
-const d = { equity: [], floor: [], top: [], exposure: [], maxLoss: [], startLev: [], cap: [], band: [], lock: [], newFloor: [], newTop: [], target: [], trade: [], edge: [] };
+const d = { equity: [], floor: [], top: [], exposure: [], maxLoss: [], startLev: [], cap: [], band: [], lock: [], maxTarget: [], newFloor: [], newTop: [], target: [], trade: [], edge: [] };
 for (let n = 0; n < 400; n++) {
   const maxLoss = pick(0.02, 0.6, 4), startLev = pick(0.2, 5, 3), cap = +(startLev + pick(0, 6, 3)).toFixed(3), band = pick(0.02, 0.5, 4);
   const equity = pick(0, 5000), floor = rnd() < 0.15 ? pick(equity, equity * 1.2 + 1) : pick(0, equity);
   const top = rnd() < 0.5 ? pick(equity * 0.6, equity) : pick(equity, equity * 1.5);
   const exposure = rnd() < 0.1 ? pick(-3000, 0) : rnd() < 0.1 ? 0 : pick(0, 15000);
   const lock = rnd() < 0.5;
-  const r = S.decide(equity, floor, top, exposure, { maxLoss, startLev, cap, band, lock }, MIN);
+  const maxTarget = rnd() < 0.3 ? pick(MIN, 8000) : 0; // a deployment's position limit, binding or not
+  const r = S.decide(equity, floor, top, exposure, { maxLoss, startLev, cap, band, lock }, MIN, maxTarget);
   const dev = Math.abs(exposure - r.target);
-  const edge = (lock && Math.abs(equity - top * (1 + S.LOCK_STEP)) < 1e-6) || (r.target > 0 && (Math.abs(dev - band * r.target) < 1e-6 || Math.abs(dev - MIN) < 1e-6 || Math.abs(r.target - MIN) < 1e-6));
+  const edge = (lock && Math.abs(equity - top * (1 + S.LOCK_STEP)) < 1e-6) || (r.target > 0 && (Math.abs(dev - band * r.target) < 1e-6 || Math.abs(dev - MIN) < 1e-6 || Math.abs(r.target - MIN) < 1e-6 || Math.abs(r.target - maxTarget) < 1e-6 && Math.abs(maxTarget - MIN) < 1e-6));
   d.equity.push(wad(equity)); d.floor.push(wad(floor)); d.top.push(wad(top)); d.exposure.push(wad(exposure));
-  d.maxLoss.push(wad(maxLoss)); d.startLev.push(wad(startLev)); d.cap.push(wad(cap)); d.band.push(wad(band)); d.lock.push(lock);
+  d.maxLoss.push(wad(maxLoss)); d.startLev.push(wad(startLev)); d.cap.push(wad(cap)); d.band.push(wad(band)); d.lock.push(lock); d.maxTarget.push(wad(maxTarget));
   d.newFloor.push(wad(+r.F.toFixed(9))); d.newTop.push(wad(+r.top.toFixed(9))); d.target.push(wad(+r.target.toFixed(9))); d.trade.push(r.trade); d.edge.push(edge);
 }
 writeFileSync(new URL("decide.json", OUT), JSON.stringify(d));

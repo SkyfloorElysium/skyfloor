@@ -34,6 +34,7 @@ contract Skyfloor is IVenueCallback {
     uint256 public immutable protectSlippage; // the same for orders that cut risk, wider so they fill in a crash, e.g. 0.05e18
     uint256 public immutable maxAge; // seconds a Hyperliquid reading may lag behind this chain
     uint256 public immutable orderTimeout; // seconds an unanswered order blocks the next one
+    uint256 public immutable maxExposure; // the largest position it builds for any account, USD; 0 for no limit. A beta guardrail
 
     mapping(address => Position) internal _positions;
     mapping(uint128 => address) public orderAccount;
@@ -73,15 +74,18 @@ contract Skyfloor is IVenueCallback {
         uint256 slippage_,
         uint256 protectSlippage_,
         uint256 maxAge_,
-        uint256 orderTimeout_
+        uint256 orderTimeout_,
+        uint256 maxExposure_
     ) {
         require(address(venue_) != address(0) && slippage_ <= protectSlippage_ && protectSlippage_ < WAD && orderTimeout_ > 0);
+        require(maxExposure_ == 0 || maxExposure_ >= minOrder_);
         venue = venue_;
         minOrder = minOrder_;
         slippage = slippage_;
         protectSlippage = protectSlippage_;
         maxAge = maxAge_;
         orderTimeout = orderTimeout_;
+        maxExposure = maxExposure_;
     }
 
     /// @notice Starts a plan on the caller's own Hyperliquid account. The account must have approved
@@ -175,7 +179,7 @@ contract Skyfloor is IVenueCallback {
         exposure = _exposure(a, p.dir);
         bool trade;
         uint256 top;
-        (floor, top, target, trade) = SkyfloorMath.decide(a.equity, p.floor, p.top, exposure, p.plan, minOrder);
+        (floor, top, target, trade) = SkyfloorMath.decide(a.equity, p.floor, p.top, exposure, p.plan, minOrder, maxExposure);
         due = (trade || top != p.top) && !_blocked(p) && a.time + maxAge >= block.timestamp
             && a.time > p.validAfter;
     }
@@ -204,7 +208,7 @@ contract Skyfloor is IVenueCallback {
     function _rebalance(address account, Position storage p, IVenue.AccountView memory a) internal returns (bool) {
         int256 exposure = _exposure(a, p.dir);
         (uint256 floor, uint256 top, uint256 target, bool trade) =
-            SkyfloorMath.decide(a.equity, p.floor, p.top, exposure, p.plan, minOrder);
+            SkyfloorMath.decide(a.equity, p.floor, p.top, exposure, p.plan, minOrder, maxExposure);
         if (floor != p.floor) emit FloorRaised(account, floor);
         p.floor = floor;
         p.top = top;
