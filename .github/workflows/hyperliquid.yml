@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - site/hyperliquid.js
+      - keeper/src/hlsign.js
       - tools/hl-check.mjs
       - .github/workflows/hyperliquid.yml
   schedule:
@@ -29,4 +30,5 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm ci --prefix keeper
       - run: node tools/hl-check.mjs
