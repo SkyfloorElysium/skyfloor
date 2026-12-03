@@ -38,7 +38,7 @@ contract ElysiumVenueTest is Test {
         // The venue serves one trader, fixed at deployment, and the trader takes the venue: deploy the
         // venue for the address Skyfloor will get next.
         address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        venue = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR);
+        venue = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR, markets());
         sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3);
         assertEq(address(sky), next);
 
@@ -49,6 +49,11 @@ contract ElysiumVenueTest is Test {
     }
 
     // ---- helpers
+
+    function markets() internal pure returns (uint32[] memory m) {
+        m = new uint32[](2);
+        (m[0], m[1]) = (BTC, HYPE);
+    }
 
     function tick() internal {
         clock.set(++height, uint64(vm.getBlockTimestamp()) * 1000 + 250);
@@ -247,15 +252,35 @@ contract ElysiumVenueTest is Test {
     }
 
     function test_AnUnknownMarketFailsWithoutBurningTheTransaction() public {
+        uint32[] memory odd = new uint32[](1);
+        odd[0] = 77; // listed here, but HyperCore has no such market
+        ElysiumVenue v = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, odd);
         vm.expectRevert(abi.encodeWithSelector(CoreRead.ReadFailed.selector, address(uint160(CORE) + 0x0a)));
-        venue.accountView(ALICE, 77);
+        v.accountView(ALICE, 77);
 
         uint256 before = gasleft();
-        try venue.accountView(ALICE, 77) {} catch {}
+        try v.accountView(ALICE, 77) {} catch {}
         assertLt(before - gasleft(), 150_000, "a bad read costs at most its gas cap");
+    }
 
+    function test_OnlyListedMarketsTrade() public {
+        hc.list(5, 2, 1_500_000); // SOL at $150: a real market, but not one this venue lists
+        assertTrue(venue.listed(HYPE) && venue.listed(BTC) && !venue.listed(5));
+        assertEq(venue.markets().length, 2);
         vm.expectRevert(ElysiumVenue.UnsupportedAsset.selector);
-        venue.accountView(ALICE, 10_000); // spot pairs and builder perps start here
+        venue.accountView(ALICE, 5);
+        linkAlice();
+        vm.prank(ALICE);
+        vm.expectRevert(ElysiumVenue.UnsupportedAsset.selector);
+        sky.open(5, 1, balanced());
+
+        uint32[] memory none = new uint32[](0);
+        vm.expectRevert();
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, none);
+        uint32[] memory spot = new uint32[](1);
+        spot[0] = 10_000; // spot pairs and builder perps start here
+        vm.expectRevert(ElysiumVenue.UnsupportedAsset.selector);
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, spot);
     }
 
     // ---- results
@@ -321,7 +346,7 @@ contract ElysiumVenueTest is Test {
     }
 
     function test_CoreCloidsAreUniquePerVenue() public {
-        ElysiumVenue other = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR);
+        ElysiumVenue other = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets());
         assertTrue(venue.coreCloid(1) != other.coreCloid(1));
         assertTrue(venue.coreCloid(1) != venue.coreCloid(2));
         assertEq(venue.coreCloid(1), venue.coreCloid(1));

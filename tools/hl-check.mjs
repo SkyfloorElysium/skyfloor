@@ -43,6 +43,11 @@ for (const api of [MAIN, TEST]) {
 // 2. The answers the app reads.
 const maxLev = await HL.maxLeverage(MAIN);
 check("meta: max leverage for each market", COINS.every((c) => maxLev[c] >= 3), COINS.map((c) => `${c} ${maxLev[c]}×`).join(", "));
+// The asset ids the venue is deployed with (SKYFLOOR_MARKETS) and the app's deployments.json use.
+const IDS = { BTC: 0, ETH: 1, SOL: 5, HYPE: 159 };
+const universe = (await HL.info(MAIN, { type: "meta" }))?.universe || [];
+const ids = Object.fromEntries(COINS.map((c) => [c, universe.findIndex((u) => u.name === c)]));
+check("meta: asset ids", COINS.every((c) => ids[c] === IDS[c]), COINS.map((c) => `${c} ${ids[c]}`).join(", "));
 const fresh = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
 const none = await HL.info(MAIN, { type: "extraAgents", user: fresh });
 check("extraAgents: a list", Array.isArray(none), show(none));

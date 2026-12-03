@@ -11,6 +11,7 @@ contract DeployTest is Test {
         vm.setEnv("ELYSIUM_LANE", vm.toString(address(0x1A1E)));
         vm.setEnv("ELYSIUM_DATA", vm.toString(address(0xDA7A)));
         vm.setEnv("ELYSIUM_REGISTRAR", vm.toString(address(0x5161)));
+        vm.setEnv("SKYFLOOR_MARKETS", "0,1,5,159");
         Skyfloor sky = new Deploy().run();
         ElysiumVenue venue = ElysiumVenue(address(sky.venue()));
         assertEq(venue.trader(), address(sky));
@@ -18,6 +19,8 @@ contract DeployTest is Test {
         assertEq(address(venue.data()), address(0xDA7A));
         assertEq(venue.core(), address(0x800));
         assertEq(venue.registrar(), address(0x5161));
+        assertTrue(venue.listed(159) && venue.listed(0) && !venue.listed(2));
+        assertEq(venue.markets().length, 4);
         assertEq(sky.minOrder(), 11e18);
         assertEq(sky.orderTimeout(), 3);
     }

@@ -78,7 +78,7 @@ if (cmd === "setup") {
   const nonce = await pub.getTransactionCount({ address: deployer.address });
   const next = getContractAddress({ from: deployer.address, nonce: BigInt(nonce + 1) });
   const registrar = "0x0000000000000000000000000000000000005161";
-  const venue = await deploy("ElysiumVenue", [lane, clock, "0x0000000000000000000000000000000000000800", next, registrar]);
+  const venue = await deploy("ElysiumVenue", [lane, clock, "0x0000000000000000000000000000000000000800", next, registrar, [159, 0]]);
   const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n]);
   if (skyfloor.toLowerCase() !== next.toLowerCase()) throw new Error("Skyfloor didn't land where the venue expects it");
   await call(pub, wallet, hc, "MockHyperCore", "list", [159, 2, 400_000n]); // HYPE at $40

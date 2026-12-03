@@ -41,6 +41,7 @@ export function createKeeper({
   const streaks = new Map(); // account -> { fails, failedAt, reverts, revertedAt }
   const approvals = new Map(); // account -> { until, checkedAt }; until 0 when there is no approval
   let waiting = new Set(); // accounts held back in the last round
+  const unreadable = new Set(); // accounts whose last check failed, so a failure is logged once
   let registrar = hyperliquid?.registrar ?? null;
   let next = BigInt(fromBlock);
   let caughtUp = false;
@@ -136,8 +137,13 @@ export function createKeeper({
       list.map((account) =>
         publicClient
           .readContract({ address, abi: skyfloorAbi, functionName: "check", args: [account] })
+          .then((r) => {
+            if (unreadable.delete(account)) log("check works again", { account });
+            return r;
+          })
           .catch((e) => {
-            log("check failed", { account, error: e.shortMessage || e.message });
+            if (!unreadable.has(account)) log("check failed", { account, error: e.shortMessage || e.message });
+            unreadable.add(account);
             return null;
           }),
       ),

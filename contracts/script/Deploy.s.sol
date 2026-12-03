@@ -15,6 +15,8 @@ import {IElysiumLane, IElysiumData} from "../src/elysium/IElysiumLane.sol";
 ///   ELYSIUM_DATA              what stamps HyperCore data with its block (without SKYFLOOR_VENUE)
 ///   ELYSIUM_REGISTRAR         who signs intents for new links: Kinetiq's signing service or your own (without SKYFLOOR_VENUE)
 ///   ELYSIUM_CORE              base address of the HyperCore read precompiles (default 0x...0800)
+///   SKYFLOOR_MARKETS          HyperCore asset ids the venue may trade, comma-separated, deep markets only;
+///                             on mainnet BTC 0, ETH 1, SOL 5, HYPE 159 (without SKYFLOOR_VENUE; no default)
 ///   SKYFLOOR_MIN_ORDER        smallest order in USD, 18 decimals (default 11e18: Hyperliquid's $10
 ///                             minimum, plus room for rounding down to the lot)
 ///   SKYFLOOR_SLIPPAGE         limit distance for orders that add risk (default 0.01e18)
@@ -35,13 +37,20 @@ contract Deploy is Script {
         if (venue == address(0)) {
             (, address deployer,) = vm.readCallers();
             address next = vm.computeCreateAddress(deployer, vm.getNonce(deployer) + 1);
+            uint256[] memory ids = vm.envUint("SKYFLOOR_MARKETS", ",");
+            uint32[] memory markets = new uint32[](ids.length);
+            for (uint256 i = 0; i < ids.length; i++) {
+                markets[i] = uint32(ids[i]);
+                require(markets[i] == ids[i], "SKYFLOOR_MARKETS: not an asset id");
+            }
             venue = address(
                 new ElysiumVenue(
                     IElysiumLane(vm.envAddress("ELYSIUM_LANE")),
                     IElysiumData(vm.envAddress("ELYSIUM_DATA")),
                     vm.envOr("ELYSIUM_CORE", address(0x800)),
                     next,
-                    vm.envAddress("ELYSIUM_REGISTRAR")
+                    vm.envAddress("ELYSIUM_REGISTRAR"),
+                    markets
                 )
             );
             console.log("ElysiumVenue deployed at", venue);

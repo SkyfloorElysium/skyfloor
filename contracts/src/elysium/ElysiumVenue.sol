@@ -12,8 +12,8 @@ import {ElysiumLink, ILinkOwner} from "./ElysiumLink.sol";
 /// @notice Connects Skyfloor to a user's own Hyperliquid account through Elysium. It reads the account
 ///         from HyperCore's data precompiles, sends Skyfloor's orders as immediate-or-cancel limit orders in
 ///         Hyperliquid's tick and lot sizes, and passes each result back. Orders go out through the user's
-///         own ElysiumLink, which the user deploys once with link(). The venue serves one trader contract,
-///         fixed at deployment, and has no owner.
+///         own ElysiumLink, which the user deploys once with link(). The venue serves one trader contract
+///         and a list of markets, both fixed at deployment, and has no owner.
 /// @dev Main-dex perps only. Amounts on the IVenue side use 18 decimals; HyperCore uses its own units:
 ///      account value in USD x 1e6, sizes in size x 10^szDecimals, mark prices in price x
 ///      10^(6 - szDecimals), and order prices and sizes in value x 1e8.
@@ -33,6 +33,8 @@ contract ElysiumVenue is IVenue, ILinkOwner {
     address public immutable trader; // the one contract allowed to place orders
     address public immutable registrar; // signs intents for new links; each user can switch theirs
 
+    mapping(uint32 => bool) public listed; // the markets this venue trades: deep ones, where a push on the mark costs more than it could win
+    uint32[] internal _markets;
     mapping(address => ElysiumLink) public linkOf; // HyperCore account => its link
     mapping(address => mapping(uint64 => Order)) public orders; // link => lane nonce => order
 
@@ -60,14 +62,31 @@ contract ElysiumVenue is IVenue, ILinkOwner {
     error OrderTooLarge();
     error DuplicateNonce();
 
-    constructor(IElysiumLane lane_, IElysiumData data_, address core_, address trader_, address registrar_) {
+    constructor(
+        IElysiumLane lane_,
+        IElysiumData data_,
+        address core_,
+        address trader_,
+        address registrar_,
+        uint32[] memory markets_
+    ) {
         require(address(lane_) != address(0) && address(data_) != address(0) && core_ != address(0));
-        require(trader_ != address(0) && registrar_ != address(0));
+        require(trader_ != address(0) && registrar_ != address(0) && markets_.length > 0);
         lane = lane_;
         data = data_;
         core = core_;
         trader = trader_;
         registrar = registrar_;
+        for (uint256 i = 0; i < markets_.length; i++) {
+            if (markets_[i] >= MAX_PERP) revert UnsupportedAsset();
+            listed[markets_[i]] = true;
+        }
+        _markets = markets_;
+    }
+
+    /// @notice The perp markets this venue trades, by HyperCore asset id.
+    function markets() external view returns (uint32[] memory) {
+        return _markets;
     }
 
     /// @notice Gives the caller's HyperCore account its link to Elysium's lane, bound to the default
@@ -165,7 +184,7 @@ contract ElysiumVenue is IVenue, ILinkOwner {
     }
 
     function _szDecimals(uint32 asset) internal view returns (uint8 szDecimals) {
-        if (asset >= MAX_PERP) revert UnsupportedAsset();
+        if (!listed[asset]) revert UnsupportedAsset();
         szDecimals = CoreRead.perpAssetInfo(core, asset).szDecimals;
         if (szDecimals > MAX_SZ_DECIMALS) revert UnsupportedAsset();
     }
