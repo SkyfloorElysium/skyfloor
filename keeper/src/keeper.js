@@ -1,7 +1,25 @@
 // The Skyfloor keeper. It learns which accounts have open plans from the contract's events, asks
 // `check` about each one, and calls `rebalance` for those that are due. Anyone can run a keeper:
 // the contract decides what a call may do, so a keeper can only make Skyfloor act on time.
-import { skyfloorAbi } from "./abi.js";
+//
+// Orders that keep failing (no approval on Hyperliquid, a leverage setting too low for the plan) would
+// otherwise be sent again on every fresh reading, each one costing the keeper gas and the account a
+// result from its escrow. So the keeper backs off an account whose orders fail in a row. Orders that cut
+// risk keep going for longer, since in a fast market a trim can miss its limit and the next one must not
+// wait. With Hyperliquid's API configured, an account whose orders fail and whose approval there has
+// ended is left alone until its owner renews it.
+import { skyfloorAbi, venueAbi } from "./abi.js";
+
+export const BACKOFF = {
+  addAfter: 2, // failed orders in a row before orders that add risk wait
+  addBase: 30_000, // first wait for those, doubling with each further failure
+  trimAfter: 5, // the same for orders that cut risk
+  trimBase: 5_000,
+  max: 30 * 60_000,
+  revertBase: 1_000, // calls that revert before sending: 1 s, doubling, capped low for trims
+  revertMaxTrim: 4_000,
+  revertMaxAdd: 60_000,
+};
 
 export function createKeeper({
   publicClient,
@@ -12,24 +30,46 @@ export function createKeeper({
   txTimeoutMs = 10_000, // stop waiting for a rebalance that never confirms
   tip, // priority fee (wei) for ordinary rebalances; unset lets the client choose
   protectTip, // priority fee (wei) for rebalances that cut risk; Elysium orders blocks by priority fee
+  hyperliquid, // optional { api, registrar?, fetch? }: check approvals of accounts whose orders fail
+  backoff = {},
+  now = Date.now,
   log = () => {},
 }) {
+  const B = { ...BACKOFF, ...backoff };
   const accounts = new Set();
   const inFlight = new Map(); // account -> { hash, since }
+  const streaks = new Map(); // account -> { fails, failedAt, reverts, revertedAt }
+  const approvals = new Map(); // account -> { until, checkedAt }; until 0 when there is no approval
+  let waiting = new Set(); // accounts held back in the last round
+  let registrar = hyperliquid?.registrar ?? null;
   let next = BigInt(fromBlock);
+  let caughtUp = false;
 
-  // Catch up on Opened and Closed events up to the latest block.
+  const streak = (account) => {
+    if (!streaks.has(account)) streaks.set(account, { fails: 0, failedAt: 0, reverts: 0, revertedAt: 0 });
+    return streaks.get(account);
+  };
+
+  // Catch up on the contract's events up to the latest block: which plans are open, and how their
+  // orders came back. Failures found while catching up count toward a streak but start no wait.
   async function sync() {
     const head = await publicClient.getBlockNumber({ cacheTime: 0 });
     while (next <= head) {
       const to = next + logRange - 1n < head ? next + logRange - 1n : head;
       const events = await publicClient.getContractEvents({ address, abi: skyfloorAbi, fromBlock: next, toBlock: to });
       for (const e of events) {
-        if (e.eventName === "Opened") accounts.add(e.args.account);
-        if (e.eventName === "Closed") accounts.delete(e.args.account);
+        const account = e.args.account;
+        if (e.eventName === "Opened") { accounts.add(account); streaks.delete(account); }
+        if (e.eventName === "Closed") { accounts.delete(account); streaks.delete(account); }
+        if (e.eventName === "OrderSettled") {
+          const s = streak(account);
+          if (e.args.ok) s.fails = 0;
+          else { s.fails++; s.failedAt = caughtUp ? now() : 0; }
+        }
       }
       next = to + 1n;
     }
+    caughtUp = true;
   }
 
   // Forget rebalance transactions that confirmed or took too long.
@@ -38,6 +78,52 @@ export function createKeeper({
       const receipt = await publicClient.getTransactionReceipt({ hash: tx.hash }).catch(() => null);
       if (receipt && receipt.status !== "success") log("rebalance reverted", { account, hash: tx.hash });
       if (receipt || Date.now() - tx.since > txTimeoutMs) inFlight.delete(account);
+    }
+  }
+
+  // How long `account` must still wait before a rebalance in this direction, in ms.
+  function waitLeft(account, cutsRisk) {
+    const s = streaks.get(account);
+    if (!s) return 0;
+    const after = cutsRisk ? B.trimAfter : B.addAfter;
+    const failWait = s.fails >= after ? Math.min((cutsRisk ? B.trimBase : B.addBase) * 2 ** (s.fails - after), B.max) : 0;
+    const revertWait = s.reverts > 0 ? Math.min(B.revertBase * 2 ** (s.reverts - 1), cutsRisk ? B.revertMaxTrim : B.revertMaxAdd) : 0;
+    return Math.max(s.failedAt + failWait, s.revertedAt + revertWait) - now();
+  }
+
+  // Whether Hyperliquid still lists the account's approval for the registrar. Asked only about accounts
+  // whose orders have failed, so a wrong answer can't stop one that trades; any doubt counts as yes.
+  async function approved(account) {
+    if (!hyperliquid?.api || registrar === false) return true;
+    try {
+      if (!registrar) {
+        const venue = await publicClient.readContract({ address, abi: skyfloorAbi, functionName: "venue" });
+        registrar = await publicClient.readContract({ address: venue, abi: venueAbi, functionName: "registrar" });
+      }
+    } catch {
+      registrar = false;
+      log("approval checks off: the venue names no registrar", {});
+      return true;
+    }
+    const c = approvals.get(account);
+    if (c && now() - c.checkedAt < (c.until > now() ? 5 * 60_000 : 60_000)) return c.until > now();
+    try {
+      const res = await (hyperliquid.fetch ?? fetch)(hyperliquid.api.replace(/\/$/, "") + "/info", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "extraAgents", user: account }),
+      });
+      if (!res.ok) throw new Error(`Hyperliquid answered ${res.status}`);
+      const list = await res.json();
+      const a = Array.isArray(list) ? list.find((x) => String(x?.address).toLowerCase() === registrar.toLowerCase()) : null;
+      const until = a ? Number(a.validUntil) || 0 : 0;
+      const ok = until > now();
+      if (!c || c.until > now() !== ok) log(ok ? "approval found" : "no approval on Hyperliquid, waiting for the owner", { account, validUntil: until || null });
+      approvals.set(account, { until, checkedAt: now() });
+      return ok;
+    } catch (e) {
+      log("approval check failed", { account, error: e.message });
+      return true;
     }
   }
 
@@ -57,11 +143,19 @@ export function createKeeper({
       ),
     );
     const sent = [];
+    const held = new Set();
     for (let i = 0; i < list.length; i++) {
       if (!checks[i] || !checks[i][0]) continue;
       const account = list[i];
       const [, , exposure, target] = checks[i];
       const cutsRisk = target < (exposure < 0n ? -exposure : exposure);
+      const s = streak(account);
+      const left = waitLeft(account, cutsRisk);
+      if (left > 0 || (s.fails > 0 && !(await approved(account)))) {
+        if (!waiting.has(account)) log("holding back", { account, cutsRisk, failedInARow: s.fails, revertsInARow: s.reverts, waitMs: Math.max(0, left) });
+        held.add(account);
+        continue;
+      }
       const fee = cutsRisk ? protectTip ?? tip : tip;
       try {
         const hash = await walletClient.writeContract({
@@ -71,15 +165,26 @@ export function createKeeper({
           args: [account],
           ...(fee === undefined ? {} : { maxPriorityFeePerGas: fee }),
         });
+        s.reverts = 0;
         inFlight.set(account, { hash, since: Date.now() });
         sent.push({ account, hash, cutsRisk });
         log("rebalance sent", { account, hash, cutsRisk });
       } catch (e) {
-        log("rebalance skipped", { account, error: e.shortMessage || e.message });
+        s.reverts++;
+        s.revertedAt = now();
+        if (s.reverts === 1) log("rebalance skipped", { account, error: e.shortMessage || e.message });
       }
     }
+    waiting = held;
     return sent;
   }
 
-  return { tick, sync, accounts, inFlight };
+  const status = () => ({
+    plans: accounts.size,
+    inFlight: inFlight.size,
+    waiting: [...waiting],
+    unapproved: [...approvals].filter(([, c]) => c.until <= now()).map(([a]) => a),
+  });
+
+  return { tick, sync, status, accounts, inFlight, streaks };
 }

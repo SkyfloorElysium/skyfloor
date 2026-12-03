@@ -8,7 +8,7 @@ import { createPublicClient, createWalletClient, http, parseUnits, toFunctionSig
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { createKeeper } from "../src/keeper.js";
-import { skyfloorAbi } from "../src/abi.js";
+import { skyfloorAbi, venueAbi } from "../src/abi.js";
 
 const OUT = new URL("../../contracts/out/", import.meta.url);
 const built = existsSync(new URL("Skyfloor.sol/Skyfloor.json", OUT));
@@ -57,11 +57,14 @@ before(async () => {
 
 after(() => anvil?.kill());
 
-test("the keeper's ABI matches the built contract", { skip }, () => {
-  const built = new Set(artifact("Skyfloor").abi.filter((x) => x.type !== "constructor").map((x) => (x.type === "event" ? toEventSignature(x) : toFunctionSignature(x))));
-  for (const item of skyfloorAbi) {
-    const sig = item.type === "event" ? toEventSignature(item) : toFunctionSignature(item);
-    assert.ok(built.has(sig), `the contract has no ${sig}`);
+test("the keeper's ABI matches the built contracts", { skip }, () => {
+  const sigs = (name) => new Set(artifact(name).abi.filter((x) => x.type !== "constructor").map((x) => (x.type === "event" ? toEventSignature(x) : toFunctionSignature(x))));
+  for (const [abi, name] of [[skyfloorAbi, "Skyfloor"], [venueAbi, "ElysiumVenue"]]) {
+    const built = sigs(name);
+    for (const item of abi) {
+      const sig = item.type === "event" ? toEventSignature(item) : toFunctionSignature(item);
+      assert.ok(built.has(sig), `${name} has no ${sig}`);
+    }
   }
 });
 
@@ -95,4 +98,122 @@ test("the keeper finds open plans and rebalances only when one is due", { skip }
   assert.ok(!keeper.accounts.has(user.address), "a closed plan is dropped");
   assert.equal(await size(), 0n);
   assert.ok(messages.includes("rebalance sent"));
+});
+
+// A plan for a fresh account, and helpers for a keeper on a clock the test moves.
+async function planFor(index) {
+  const owner = mnemonicToAccount(MNEMONIC, { addressIndex: index });
+  await send(deployer, venue.address, venue.abi, "fund", [owner.address, ASSET, wad(1000)]);
+  await send(deployer, venue.address, venue.abi, "setAgent", [owner.address, sky.address, true]);
+  await mark(40);
+  await send(owner, sky.address, sky.abi, "open", [ASSET, 1, { maxLoss: wad(0.25), startLev: wad(2), cap: wad(3), band: wad(0.2), lock: false }]);
+  return owner;
+}
+async function mark(px) {
+  await later(2); // a reading from a later second than the last order's result
+  await send(deployer, venue.address, venue.abi, "setMark", [ASSET, wad(px)]);
+}
+const rejecting = (on) => send(deployer, venue.address, venue.abi, "setRejecting", [on]);
+async function round(keeper) {
+  const sent = await keeper.tick();
+  for (const s of sent) await publicClient.waitForTransactionReceipt({ hash: s.hash });
+  return sent;
+}
+
+test("orders refused in a row: adds wait after two, trims only after five, and one fill clears it", { skip }, async () => {
+  const owner = await planFor(3);
+  let clock = 1_000_000;
+  const keeper = createKeeper({ publicClient, walletClient: wallet(keeperAccount), address: sky.address, now: () => clock });
+  assert.deepEqual(await round(keeper), []);
+  await rejecting(true); // as Hyperliquid does without an approval, or without margin for the order
+
+  // A rise calls for adding. Two refusals are retried at once; then adds wait 30 s, then 60 s.
+  await mark(44);
+  assert.equal((await round(keeper)).length, 1);
+  await mark(44.5);
+  assert.equal((await round(keeper)).length, 1);
+  await mark(45);
+  assert.deepEqual(await round(keeper), [], "two refusals in a row: adds wait");
+  assert.deepEqual(keeper.status().waiting, [owner.address]);
+  clock += 29_000;
+  assert.deepEqual(await round(keeper), [], "still inside the first 30 s");
+  clock += 2_000;
+  assert.equal((await round(keeper)).length, 1, "one more try after 30 s");
+  await mark(45.5);
+  assert.deepEqual(await round(keeper), [], "then a 60 s wait");
+
+  // A fall calls for trimming: trims keep going until five refusals in a row, then wait 5 s, then 10 s.
+  await mark(38);
+  const trim = await round(keeper);
+  assert.equal(trim.length, 1, "three refusals don't hold back a trim");
+  assert.equal(trim[0].cutsRisk, true);
+  await mark(37);
+  assert.equal((await round(keeper)).length, 1, "nor four");
+  await mark(36);
+  assert.deepEqual(await round(keeper), [], "five refusals in a row: trims wait 5 s");
+  clock += 5_001;
+  assert.equal((await round(keeper)).length, 1);
+  await mark(35.5);
+  assert.deepEqual(await round(keeper), [], "then 10 s");
+
+  // The refusals stop: the next trim fills, and adds go out again at once.
+  await rejecting(false);
+  clock += 10_001;
+  assert.equal((await round(keeper)).length, 1);
+  await mark(38);
+  const add = await round(keeper);
+  assert.equal(add.length, 1, "a fill clears the streak");
+  assert.equal(add[0].cutsRisk, false);
+  assert.deepEqual(keeper.status().waiting, []);
+  await send(owner, sky.address, sky.abi, "close", [true]);
+});
+
+test("with Hyperliquid's API set, an account whose orders fail and whose approval ended waits for its owner", { skip }, async () => {
+  const owner = await planFor(4);
+  const registrar = "0x0000000000000000000000000000000000005161";
+  let listed = [], down = false;
+  const asked = [];
+  const fetch = async (url, init) => {
+    asked.push(JSON.parse(init.body));
+    if (down) throw new TypeError("fetch failed");
+    return { ok: true, status: 200, json: async () => listed };
+  };
+  let clock = 2_000_000;
+  const messages = [];
+  const keeper = createKeeper({ publicClient, walletClient: wallet(keeperAccount), address: sky.address, now: () => clock, hyperliquid: { api: "https://hl.test/", registrar, fetch }, log: (m) => messages.push(m) });
+  assert.deepEqual(await round(keeper), []);
+  await rejecting(true);
+
+  await mark(44);
+  assert.equal((await round(keeper)).length, 1, "an account with no failures is never held back");
+  assert.equal(asked.length, 0, "and Hyperliquid isn't asked about it");
+  await mark(44.5);
+  assert.deepEqual(await round(keeper), [], "a failure and no approval listed: hold back");
+  assert.deepEqual(asked, [{ type: "extraAgents", user: owner.address }]);
+  assert.deepEqual(keeper.status().unapproved, [owner.address]);
+  assert.ok(messages.includes("no approval on Hyperliquid, waiting for the owner"));
+  await mark(38);
+  assert.deepEqual(await round(keeper), [], "trims too: they can't fill without an approval");
+  assert.equal(asked.length, 1, "the answer is kept for a minute");
+
+  listed = [{ name: "Skyfloor", address: registrar.toUpperCase().replace("0X", "0x"), validUntil: clock + 170 * 86_400_000 }];
+  await rejecting(false);
+  clock += 60_001;
+  await mark(38);
+  const trim = await round(keeper);
+  assert.equal(trim.length, 1, "renewed: trading again");
+  assert.equal(asked.length, 2);
+  assert.deepEqual(keeper.status().unapproved, []);
+
+  // If Hyperliquid can't be asked, the keeper trades: it never holds back on a guess.
+  await rejecting(true);
+  await mark(44);
+  assert.equal((await round(keeper)).length, 1);
+  down = true;
+  clock += 5 * 60_001;
+  await mark(44.5);
+  assert.equal((await round(keeper)).length, 1, "Hyperliquid down: send anyway");
+  assert.ok(messages.includes("approval check failed"));
+  await rejecting(false);
+  await send(owner, sky.address, sky.abi, "close", [true]);
 });

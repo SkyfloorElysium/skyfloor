@@ -72,10 +72,10 @@ Hyperliquid's API answers browsers from any site (CORS `*`), so the app calls it
 ## What can still go wrong
 
 - **Gaps.** A move larger than about `1 / multiplier` between two reactions skips past the floor before the position can shrink. On Elysium a reaction takes the data's age (150 to 350 ms) plus the lane (about 100 ms); a crash faster than that still gets through. The simulator shows how often this happened in real history at hourly and daily speeds.
-- **Keepers.** If nobody calls `rebalance`, nothing protects the position. Skyfloor will run keepers, and anyone else can.
+- **Keepers.** If nobody calls `rebalance`, nothing protects the position. Skyfloor will run keepers, and anyone else can. When an account's orders come back refused in a row, the keeper backs off, so a missing approval or a leverage setting that is too low costs a few tries rather than one on every reading: orders that add risk wait after two refusals (30 s, doubling to 30 minutes), orders that cut risk only after five (5 s, doubling), because a trim can miss its limit in a fast market and the next one must not wait. A fill clears the streak. With Hyperliquid's API set, a keeper also asks whether an account with refused orders still has its approval, and leaves it alone until the owner renews it; it never asks about an account whose orders fill, and if Hyperliquid can't be reached it sends anyway. Another keeper that doesn't back off spends its own gas and the account's escrow for results.
 - **Price pushing.** A keeper cannot pick sizes, but a trader could push the mark to set off a rebalance and trade against it. The slippage bound limits the damage; v0 should only list deep markets.
 - **Shared accounts.** Other positions in the same account change its value and therefore the floor's meaning. Plans belong on an account of their own; the app warns when the account holds anything else.
-- **Account settings.** The app checks them before a plan opens, but the owner can change them on Hyperliquid afterwards. With a leverage setting below the plan's cap, Hyperliquid rejects the orders that would take the position past it. Skyfloor then tries again on every fresh reading, each try costing gas and a result from the escrow, while the position sits below its target. Keepers should back off an account whose orders keep failing (next, step 2).
+- **Account settings.** The app checks them before a plan opens, but the owner can change them on Hyperliquid afterwards. With a leverage setting below the plan's cap, Hyperliquid rejects the orders that would take the position past it, and the position sits below its target; Skyfloor's keepers back off such an account (see Keepers).
 - **The approval ends.** Hyperliquid approvals expire, at most 180 days after they are given, and only the owner's signature renews one. Once it ends, orders fail and the floor isn't held. The app warns three weeks ahead, but only someone who opens it sees the warning.
 - **Chop.** In a market that goes nowhere the rule sells after dips and buys after bounces. That slowly spends the cushion and, if it lasts, walks the account down to the floor, where the plan stops. This is the price of the floor; the simulator puts a number on it.
 
@@ -106,5 +106,5 @@ Before money is at stake, the strategy runs forward on live prices. `site/data/p
 ## Next
 
 1. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
-2. Keepers: back off an account whose orders keep failing, so an approval that ended or a setting changed after opening costs a few tries rather than one on every reading.
+2. A security review of the contracts and the app before any money goes in.
 3. Mainnet with conservative limits.

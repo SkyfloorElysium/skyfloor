@@ -6,7 +6,8 @@ import {IVenue, IVenueCallback} from "../../src/IVenue.sol";
 /// @notice A stand-in for Hyperliquid seen through Elysium: perp accounts with cash and a signed
 ///         position, valued at a mark price the test sets. Orders fill at the mark when the limit
 ///         allows, pay `feeRate` per dollar traded, and report back right away or, in async mode,
-///         when the test calls `settle`.
+///         when the test calls `settle`. With `rejecting` on, every order comes back refused, as
+///         Hyperliquid refuses them without an approval or the margin to spare.
 contract MockVenue is IVenue {
     struct Account {
         int256 cash;
@@ -30,6 +31,7 @@ contract MockVenue is IVenue {
     uint256 public time;
     uint256 public feeRate;
     bool public async;
+    bool public rejecting;
     Order[] public queue;
     uint256 public orders;
 
@@ -56,6 +58,10 @@ contract MockVenue is IVenue {
 
     function setAsync(bool on) external {
         async = on;
+    }
+
+    function setRejecting(bool on) external {
+        rejecting = on;
     }
 
     function accountView(address account, uint32 asset) external view returns (AccountView memory a) {
@@ -101,7 +107,7 @@ contract MockVenue is IVenue {
 
     function _fill(Order memory o, bool report) internal {
         uint256 px = mark[o.asset];
-        bool ok = o.isBuy ? px <= o.limitPx : px >= o.limitPx;
+        bool ok = !rejecting && (o.isBuy ? px <= o.limitPx : px >= o.limitPx);
         int256 filled;
         if (ok) {
             Account storage x = accounts[o.account][o.asset];

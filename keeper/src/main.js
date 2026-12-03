@@ -9,6 +9,9 @@
 //   HEALTH_PORT       serve GET /health on this port (off when unset)
 //   TIP_GWEI          priority fee for rebalances (default: let the node suggest one)
 //   PROTECT_TIP_GWEI  priority fee for rebalances that cut risk, so they land first in a busy block
+//   HYPERLIQUID_API   Hyperliquid's API, e.g. https://api.hyperliquid.xyz. When set, an account whose
+//                     orders fail and whose approval on Hyperliquid has ended is left alone until its
+//                     owner renews it, instead of costing gas on every reading
 import { createServer } from "node:http";
 import { createPublicClient, createWalletClient, defineChain, getAddress, http, parseGwei } from "viem";
 import { nonceManager, privateKeyToAccount } from "viem/accounts";
@@ -41,6 +44,7 @@ const keeper = createKeeper({
   fromBlock: BigInt(process.env.FROM_BLOCK || 0),
   tip: process.env.TIP_GWEI ? parseGwei(process.env.TIP_GWEI) : undefined,
   protectTip: process.env.PROTECT_TIP_GWEI ? parseGwei(process.env.PROTECT_TIP_GWEI) : undefined,
+  hyperliquid: process.env.HYPERLIQUID_API ? { api: process.env.HYPERLIQUID_API } : undefined,
   log: (msg, data) => console.log(new Date().toISOString(), msg, JSON.stringify(data)),
 });
 
@@ -53,7 +57,8 @@ if (process.env.HEALTH_PORT) {
     const age = health.lastRound ? (Date.now() - Date.parse(health.lastRound)) / 1000 : Infinity;
     const ok = age < 30 && health.errorStreak < 25;
     res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok, plans: keeper.accounts.size, inFlight: keeper.inFlight.size, ...health }));
+    const s = keeper.status();
+    res.end(JSON.stringify({ ok, plans: s.plans, inFlight: s.inFlight, holdingBack: s.waiting.length, withoutApproval: s.unapproved.length, ...health }));
   }).listen(Number(process.env.HEALTH_PORT));
 }
 let running = true;

@@ -25,7 +25,7 @@ The position is rebalanced when it drifts more than 20% from that target, and cl
 - `elysium/ElysiumVenue.sol` implements it through Elysium: HyperCore's read precompiles for the account, and Elysium's trading lane for orders, encoded as CoreWriter limit orders in Hyperliquid's lots and ticks. Each user's orders go through a small contract of their own, `elysium/ElysiumLink.sol`, which binds only their HyperCore account. Kinetiq hasn't published the lane's calls yet, so the adapter's guesses about them live in one file, `elysium/IElysiumLane.sol`.
 - `script/Deploy.s.sol` deploys the adapter and Skyfloor together.
 
-`keeper/` is a small Node service that finds open plans from the contract's events, asks `check` about each one every block and calls `rebalance` when one is due. Its test runs it against the real contract on a local chain (anvil). Settings go in `keeper/.env`, which is never committed.
+`keeper/` is a small Node service that finds open plans from the contract's events, asks `check` about each one every block and calls `rebalance` when one is due. When an account's orders keep coming back refused, it backs off: orders that add risk wait after two refusals in a row, orders that cut risk only after five, and with `HYPERLIQUID_API` set an account whose approval on Hyperliquid has ended waits for its owner. Its tests run it against the real contract on a local chain (anvil). Settings go in `keeper/.env`, which is never committed.
 
 `node tools/vectors.mjs` writes test vectors from the simulator, and the Foundry tests check that the contract reproduces them: 400 random decisions and four 1,500-step price paths, to the same trades and the same final balance. See [SPEC.md](SPEC.md) for the design.
 
