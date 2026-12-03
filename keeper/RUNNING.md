@@ -27,6 +27,16 @@ Point an uptime monitor (UptimeRobot, Better Stack or any other) at `http://<ser
 
 `holdingBack` and `withoutApproval` count accounts whose orders keep coming back refused. That is not the keeper's problem: their owners need to renew the approval or fix a setting on Hyperliquid, which the app tells them.
 
+## Alerts for plan owners
+
+The app warns about an approval that is about to end, a link that came unbound or orders being refused, but only to someone who opens it. The alerts service sends the same warnings to Telegram: whoever runs a plan opens the bot from the app's link (or sends it `/watch 0x…`) and hears when the plan needs them, and when it lands on its floor or stops.
+
+1. Make a bot with @BotFather and put its token in `.env` as `TELEGRAM_BOT_TOKEN`. Keep `HYPERLIQUID_API` set, so it can warn 21, 7 and 1 days before an approval ends.
+2. `docker compose --profile alerts up -d --build`. Watched accounts live in the `alerts-data` volume and survive restarts and updates.
+3. Put the bot's username in the app's `deployments.json` as `alertsBot`, which shows the "Alerts on Telegram" link on a running plan.
+
+It only sends public information: the contract's events and Hyperliquid's list of approvals. One server runs it; two would send every message twice.
+
 ## Run two
 
 Run a second keeper on a different server and provider, with its own key. When both send a rebalance for the same account at once, one lands and the other reverts with `OrderPending`, costing only that transaction's gas.

@@ -9,6 +9,7 @@
 // wait. With Hyperliquid's API configured, an account whose orders fail and whose approval there has
 // ended is left alone until its owner renews it.
 import { skyfloorAbi, venueAbi } from "./abi.js";
+import { approvalUntil } from "./hl.js";
 
 export const BACKOFF = {
   addAfter: 2, // failed orders in a row before orders that add risk wait
@@ -109,15 +110,7 @@ export function createKeeper({
     const c = approvals.get(account);
     if (c && now() - c.checkedAt < (c.until > now() ? 5 * 60_000 : 60_000)) return c.until > now();
     try {
-      const res = await (hyperliquid.fetch ?? fetch)(hyperliquid.api.replace(/\/$/, "") + "/info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "extraAgents", user: account }),
-      });
-      if (!res.ok) throw new Error(`Hyperliquid answered ${res.status}`);
-      const list = await res.json();
-      const a = Array.isArray(list) ? list.find((x) => String(x?.address).toLowerCase() === registrar.toLowerCase()) : null;
-      const until = a ? Number(a.validUntil) || 0 : 0;
+      const until = await approvalUntil(hyperliquid.api, account, registrar, hyperliquid.fetch);
       const ok = until > now();
       if (!c || c.until > now() !== ok) log(ok ? "approval found" : "no approval on Hyperliquid, waiting for the owner", { account, validUntil: until || null });
       approvals.set(account, { until, checkedAt: now() });

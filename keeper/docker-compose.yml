@@ -1,6 +1,7 @@
 # The keeper on one server: `docker compose up -d --build` in this folder, with settings in .env
 # (copy .env.example). Docker starts it again whenever it exits, which it does by itself after five
 # minutes without a successful round. /health is published for an outside monitor; see RUNNING.md.
+# The Telegram alerts run beside it once TELEGRAM_BOT_TOKEN is set: `docker compose --profile alerts up -d`.
 services:
   keeper:
     build: .
@@ -19,3 +20,22 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+  alerts:
+    build: .
+    command: ["node", "src/alerts-main.js"]
+    profiles: ["alerts"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - alerts-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  alerts-data:

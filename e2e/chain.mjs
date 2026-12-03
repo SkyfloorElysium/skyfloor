@@ -86,7 +86,7 @@ if (cmd === "setup") {
   await call(pub, wallet, hc, "MockHyperCore", "fund", [user.address, 1000n * 10n ** 6n]);
   // Hyperliquid's API is played by the test itself, at a host that doesn't exist (e2e/live.py)
   const hyperliquid = { api: "https://api.hyperliquid.test", app: "https://app.hyperliquid.test", chain: "Testnet" };
-  const net = { id: "local-elysium", name: "Local Elysium test chain", chainId: 31337, rpc: a1, skyfloor, venue, venueKind: "elysium", resultsEscrow: "0.01", hyperliquid, lane, hc, clock, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } };
+  const net = { id: "local-elysium", name: "Local Elysium test chain", chainId: 31337, rpc: a1, skyfloor, venue, venueKind: "elysium", resultsEscrow: "0.01", hyperliquid, alertsBot: "SkyfloorAlertsBot", lane, hc, clock, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } };
   await stamp(pub, wallet, net, 1);
   writeFileSync(a2, JSON.stringify({ networks: [net] }, null, 2));
   console.log(JSON.stringify({ skyfloor, venue, user: user.address, registrar }));

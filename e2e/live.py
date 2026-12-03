@@ -165,6 +165,8 @@ async def elysium_flow(page, cfg, hl):
     await expect(page.locator("#planCard")).to_be_visible(timeout=10000)
     await expect(page.locator("#title")).to_have_text("HYPE long, never below $750")
     assert node("settle", cfg) == "settled 1"  # the opening order reaches HyperCore and its result comes back
+    href = await page.get_attribute("#alertsLink", "href")
+    assert href.lower() == "https://t.me/skyflooralertsbot?start=" + hl.user, href
     await expect(page.locator("#pos")).to_contain_text("50.00 at $40.00", timeout=10000)
 
     node("mark", cfg, "38")
