@@ -8,7 +8,7 @@ import { createPublicClient, createWalletClient, http, parseUnits, toFunctionSig
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { createKeeper } from "../src/keeper.js";
-import { skyfloorAbi, venueAbi } from "../src/abi.js";
+import { skyfloorAbi, venueAbi, watchAbi, watchVenueAbi } from "../src/abi.js";
 
 const OUT = new URL("../../contracts/out/", import.meta.url);
 const built = existsSync(new URL("Skyfloor.sol/Skyfloor.json", OUT));
@@ -59,7 +59,7 @@ after(() => anvil?.kill());
 
 test("the keeper's ABI matches the built contracts", { skip }, () => {
   const sigs = (name) => new Set(artifact(name).abi.filter((x) => x.type !== "constructor").map((x) => (x.type === "event" ? toEventSignature(x) : toFunctionSignature(x))));
-  for (const [abi, name] of [[skyfloorAbi, "Skyfloor"], [venueAbi, "ElysiumVenue"]]) {
+  for (const [abi, name] of [[skyfloorAbi, "Skyfloor"], [venueAbi, "ElysiumVenue"], [watchAbi, "Skyfloor"], [watchVenueAbi, "ElysiumVenue"]]) {
     const built = sigs(name);
     for (const item of abi) {
       const sig = item.type === "event" ? toEventSignature(item) : toFunctionSignature(item);
