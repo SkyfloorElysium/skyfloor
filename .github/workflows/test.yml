@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: node --test test/*.test.mjs
+      - name: Every network in site/deployments.json matches its chain
+        run: node tools/deployment.mjs --check
 
   keeper-image:
     runs-on: ubuntu-latest
@@ -78,3 +80,5 @@ jobs:
           npm ci
           pip install playwright==1.63.0
           python3 e2e/live.py
+      - name: deployments.json comes from the chain (tools/deployment.mjs against a local deployment)
+        run: node --test test/deployment.test.mjs
