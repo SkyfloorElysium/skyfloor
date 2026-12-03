@@ -1,0 +1,78 @@
+// Checks the parts of Hyperliquid's API that the app relies on, against the real thing:
+//   - a browser on the Skyfloor site may call it (CORS),
+//   - its answers have the shapes site/hyperliquid.js reads,
+//   - an agent approval signed the app's way is recovered by Hyperliquid to the right signer.
+// Reads go to mainnet. The approval goes to the testnet only, signed by a throwaway key with no funds, so
+// nothing can happen. Run from CI (.github/workflows/hyperliquid.yml): node tools/hl-check.mjs
+import { execFileSync } from "node:child_process";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import * as HL from "../site/hyperliquid.js";
+
+const MAIN = "https://api.hyperliquid.xyz", TEST = "https://api.hyperliquid-testnet.xyz";
+const ORIGIN = "https://skyfloorelysium.github.io";
+const HLP = "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303"; // Hyperliquid's own vault: always has an account
+const COINS = ["HYPE", "BTC", "ETH", "SOL"];
+let failed = 0;
+const check = (name, ok, detail = "") => {
+  console.log(`${ok === null ? "??  " : ok ? "ok  " : "FAIL"} ${name}${detail ? ": " + detail : ""}`);
+  if (ok === false) failed++;
+};
+const show = (x) => JSON.stringify(x)?.slice(0, 300);
+
+// 1. Browsers may call it. curl, so the Origin header goes out as a browser would send it.
+function headers(args) {
+  const out = execFileSync("curl", ["-s", "-D", "-", "-o", "/dev/null", "--max-time", "20", ...args], { encoding: "utf8" });
+  const h = {};
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/^([^:]+):\s*(.*)$/);
+    if (m) h[m[1].toLowerCase()] = m[2];
+  }
+  h.status = Number(out.match(/^HTTP\/[\d.]+ (\d+)/m)?.[1]);
+  return h;
+}
+for (const api of [MAIN, TEST]) {
+  for (const path of ["/info", "/exchange"]) {
+    const h = headers(["-X", "OPTIONS", api + path, "-H", `Origin: ${ORIGIN}`, "-H", "Access-Control-Request-Method: POST", "-H", "Access-Control-Request-Headers: content-type"]);
+    const origin = h["access-control-allow-origin"], allowed = h["access-control-allow-headers"] || "";
+    check(`preflight ${api}${path}`, h.status < 300 && (origin === "*" || origin === ORIGIN) && /content-type|\*/i.test(allowed), `${h.status}, allow-origin ${origin}, allow-headers ${allowed}, allow-methods ${h["access-control-allow-methods"]}`);
+  }
+  const h = headers(["-X", "POST", api + "/info", "-H", `Origin: ${ORIGIN}`, "-H", "Content-Type: application/json", "--data", '{"type":"meta"}']);
+  check(`POST ${api}/info carries CORS headers`, h.status === 200 && ["*", ORIGIN].includes(h["access-control-allow-origin"]), `${h.status}, allow-origin ${h["access-control-allow-origin"]}`);
+}
+
+// 2. The answers the app reads.
+const maxLev = await HL.maxLeverage(MAIN);
+check("meta: max leverage for each market", COINS.every((c) => maxLev[c] >= 3), COINS.map((c) => `${c} ${maxLev[c]}×`).join(", "));
+const fresh = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+const none = await HL.info(MAIN, { type: "extraAgents", user: fresh });
+check("extraAgents: a list", Array.isArray(none), show(none));
+const setting = await HL.marketSetting(MAIN, HLP, "BTC");
+check("activeAssetData: margin mode and leverage", setting !== null && setting.leverage >= 1, show(setting));
+let unknown;
+try { unknown = await HL.info(MAIN, { type: "activeAssetData", user: fresh, coin: "HYPE" }); } catch (e) { unknown = e.message; }
+check("activeAssetData for an account that doesn't exist (for reference)", null, show(unknown));
+const held = await HL.positions(MAIN, HLP);
+check("clearinghouseState: positions", Array.isArray(held) && held.every((p) => typeof p.coin === "string" && Number.isFinite(p.size)), `${held.length} positions, e.g. ${show(held.slice(0, 2))}`);
+
+// 3. An approval signed the app's way. The throwaway account has no funds, so Hyperliquid refuses it, and
+// a refusal that names the signer shows the signature was read as ours. Two signing chains: the SDK's
+// default and one Hyperliquid has never heard of, as the app signs on whichever chain the wallet is on.
+const agent = privateKeyToAccount(generatePrivateKey()).address;
+for (const chainId of [421614, 31337]) {
+  const signer = privateKeyToAccount(generatePrivateKey());
+  const me = signer.address.toLowerCase();
+  let answer;
+  try {
+    await HL.approveAgent({ api: TEST, chain: "Testnet", chainId, agent, sign: (td) => signer.signTypedData(td) });
+    const listed = await HL.agentOf(TEST, me, agent);
+    answer = "accepted";
+    check(`approval signed on chain ${chainId}: accepted and listed`, !!listed, show(listed));
+  } catch (e) {
+    answer = e.message;
+    const named = (answer.match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase());
+    check(`approval signed on chain ${chainId}: Hyperliquid read the signer`, named.length ? named.includes(me) : null, `${answer} (signer ${me})`);
+  }
+}
+
+console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+process.exit(failed ? 1 : 0);
