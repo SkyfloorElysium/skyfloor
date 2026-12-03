@@ -52,7 +52,18 @@ target     = min(multiplier x cushion, cap x E)      (0 if the cushion is gone o
 
 What `IElysiumLane.sol` assumes, to be replaced by Kinetiq's real calls: `bind(account, registrar)` from the contract being bound, `boundAccount(app)`, `sendIntent(action)` for the caller's bound account returning a nonce, `depositEscrow(app)`, a result callback `onIntentResult(nonce, ok, filledSz)` to the sending contract with the filled size in HyperCore units, and `coreBlock()` returning the height and time of the HyperCore block that reads see. `test/mocks/MockHyperCore.sol` plays HyperCore behind those calls and rejects any order whose size isn't a whole number of lots or whose price isn't a valid tick, so a unit or rounding mistake fails the tests.
 
-Before a plan starts, the owner's account needs four things: the registrar approved as its agent on Hyperliquid, a link on Elysium (`link()`), cross margin in the market, and a leverage setting there at least as high as the plan's cap, since Hyperliquid caps a position at that setting times the account value. The deploy script's default `minOrder` is $11 rather than Hyperliquid's $10, so an order rounded down to the lot still clears the exchange's minimum.
+Before a plan starts, the owner's account needs funds on Hyperliquid, a link on Elysium (`link()`), the registrar approved as its agent on Hyperliquid, cross margin in the market, a leverage setting there above the plan's cap (Hyperliquid caps a position at that setting times the account value, and an order at the cap needs margin to spare), and no position in that market yet. The deploy script's default `minOrder` is $11 rather than Hyperliquid's $10, so an order rounded down to the lot still clears the exchange's minimum.
+
+### Hyperliquid's side
+
+The app (`site/live.html`, with `site/hyperliquid.js`) takes the owner through all of that and checks each part before it lets a plan open:
+
+- **Funds first.** Hyperliquid only takes an agent approval from an account that has deposited, so funding is step 1.
+- **The approval** is Hyperliquid's `approveAgent` user-signed action: an EIP-712 signature from the owner's wallet, no gas, on whichever chain the wallet is connected to (Hyperliquid reads `signatureChainId`). It is named "Skyfloor", so it can only replace an earlier Skyfloor approval and never another app's agent, and it asks for 170 days (Hyperliquid allows up to 180; if it refused the longer term, the app would ask for its 90-day default). The app reads the approval back from `extraAgents`.
+- **Market settings** come from `activeAssetData`: cross margin, and a leverage setting of at least the next whole number above the plan's cap. A cap that leaves no such number under the market's maximum (`meta`) can't be opened. A position already open in the market blocks opening; positions in other markets get a warning, since they move the account value the floor is measured on.
+- **On a running plan**, the app warns 21 days before the approval ends and offers to renew it, and says plainly when it has ended or when the lane no longer has the link bound (with a button to bind it again): in both cases Skyfloor can't trade and the floor isn't being held.
+
+Hyperliquid's API answers browsers from any site (CORS `*`), so the app calls it directly. The signing reproduces the Python SDK's test vectors (`test/hyperliquid.test.mjs`). A weekly workflow (`tools/hl-check.mjs`) checks the real API: CORS, the shapes of the answers the app reads, and an approval signed the app's way, sent to the testnet from a throwaway key with no funds, which Hyperliquid refuses with a message naming the signer it recovered; it must be that key. The Chrome test plays Hyperliquid's API with a stand-in that accepts an approval only if it recovers to the user under Hyperliquid's definition, rebuilt separately from the app's code.
 
 ## Invariant tests
 
@@ -63,8 +74,9 @@ Before a plan starts, the owner's account needs four things: the registrar appro
 - **Gaps.** A move larger than about `1 / multiplier` between two reactions skips past the floor before the position can shrink. On Elysium a reaction takes the data's age (150 to 350 ms) plus the lane (about 100 ms); a crash faster than that still gets through. The simulator shows how often this happened in real history at hourly and daily speeds.
 - **Keepers.** If nobody calls `rebalance`, nothing protects the position. Skyfloor will run keepers, and anyone else can.
 - **Price pushing.** A keeper cannot pick sizes, but a trader could push the mark to set off a rebalance and trade against it. The slippage bound limits the damage; v0 should only list deep markets.
-- **Shared accounts.** Other positions in the same account change its value and therefore the floor's meaning. Plans belong on a dedicated sub-account.
-- **Account settings.** With a leverage setting below the plan's cap, Hyperliquid rejects the orders that would take the position past it. Skyfloor then tries again on every fresh reading, each try costing gas and a result from the escrow, while the position sits below its target. The app is to check the setting before a plan opens (step 3 under Next), and keepers should back off an account whose orders keep failing.
+- **Shared accounts.** Other positions in the same account change its value and therefore the floor's meaning. Plans belong on an account of their own; the app warns when the account holds anything else.
+- **Account settings.** The app checks them before a plan opens, but the owner can change them on Hyperliquid afterwards. With a leverage setting below the plan's cap, Hyperliquid rejects the orders that would take the position past it. Skyfloor then tries again on every fresh reading, each try costing gas and a result from the escrow, while the position sits below its target. Keepers should back off an account whose orders keep failing (next, step 2).
+- **The approval ends.** Hyperliquid approvals expire, at most 180 days after they are given, and only the owner's signature renews one. Once it ends, orders fail and the floor isn't held. The app warns three weeks ahead, but only someone who opens it sees the warning.
 - **Chop.** In a market that goes nowhere the rule sells after dips and buys after bounces. That slowly spends the cushion and, if it lasts, walks the account down to the floor, where the plan stops. This is the price of the floor; the simulator puts a number on it.
 
 ## Fees
@@ -94,5 +106,5 @@ Before money is at stake, the strategy runs forward on live prices. `site/data/p
 ## Next
 
 1. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
-2. App: linking is in (`link()`, tested in Chrome against the real venue). Still to come: approving the agent on Hyperliquid from the app, and checking cross margin and the leverage setting before a plan opens.
+2. Keepers: back off an account whose orders keep failing, so an approval that ended or a setting changed after opening costs a few tries rather than one on every reading.
 3. Mainnet with conservative limits.

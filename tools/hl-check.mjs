@@ -51,8 +51,14 @@ check("activeAssetData: margin mode and leverage", setting !== null && setting.l
 let unknown;
 try { unknown = await HL.info(MAIN, { type: "activeAssetData", user: fresh, coin: "HYPE" }); } catch (e) { unknown = e.message; }
 check("activeAssetData for an account that doesn't exist (for reference)", null, show(unknown));
-const held = await HL.positions(MAIN, HLP);
-check("clearinghouseState: positions", Array.isArray(held) && held.every((p) => typeof p.coin === "string" && Number.isFinite(p.size)), `${held.length} positions, e.g. ${show(held.slice(0, 2))}`);
+// HLP trades through child vaults; one of them holds positions, which makes this check mean something.
+const vault = await HL.info(MAIN, { type: "vaultDetails", vaultAddress: HLP });
+let held = [], holder = "";
+for (const child of vault?.relationship?.data?.childAddresses || []) {
+  held = await HL.positions(MAIN, child);
+  if (held.length) { holder = child; break; }
+}
+check("clearinghouseState: positions", held.length > 0 && held.every((p) => typeof p.coin === "string" && Number.isFinite(p.size) && p.size !== 0), holder ? `${held.length} positions at ${holder}, e.g. ${show(held.slice(0, 2))}` : "no HLP vault with positions found");
 
 // 3. An approval signed the app's way. The throwaway account has no funds, so Hyperliquid refuses it, and
 // a refusal that names the signer shows the signature was read as ours. Two signing chains: the SDK's

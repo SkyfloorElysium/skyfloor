@@ -6,8 +6,10 @@
 //   node e2e/chain.mjs mark <deployments.json> <price>          set the HYPE mark price (after a 2 s clock step)
 //   node e2e/chain.mjs keeper <deployments.json>                one keeper round
 //   node e2e/chain.mjs settle <deployments.json>                Elysium: the last order reaches HyperCore
+//   node e2e/chain.mjs unbind <deployments.json>                Elysium: the lane drops the user's binding
+//   node e2e/chain.mjs recover-approval '<request json>'        who signed a Hyperliquid approveAgent request
 import { readFileSync, writeFileSync } from "node:fs";
-import { createPublicClient, createWalletClient, getContractAddress, http, parseUnits } from "viem";
+import { createPublicClient, createWalletClient, getContractAddress, http, parseUnits, recoverTypedDataAddress, serializeSignature, zeroAddress } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { createKeeper } from "../keeper/src/keeper.js";
@@ -82,10 +84,23 @@ if (cmd === "setup") {
   await call(pub, wallet, hc, "MockHyperCore", "list", [159, 2, 400_000n]); // HYPE at $40
   await call(pub, wallet, hc, "MockHyperCore", "list", [0, 5, 900_000n]); // BTC at $90,000
   await call(pub, wallet, hc, "MockHyperCore", "fund", [user.address, 1000n * 10n ** 6n]);
-  const net = { id: "local-elysium", name: "Local Elysium test chain", chainId: 31337, rpc: a1, skyfloor, venue, venueKind: "elysium", resultsEscrow: "0.01", lane, hc, clock, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } };
+  // Hyperliquid's API is played by the test itself, at a host that doesn't exist (e2e/live.py)
+  const hyperliquid = { api: "https://api.hyperliquid.test", app: "https://app.hyperliquid.test", chain: "Testnet" };
+  const net = { id: "local-elysium", name: "Local Elysium test chain", chainId: 31337, rpc: a1, skyfloor, venue, venueKind: "elysium", resultsEscrow: "0.01", hyperliquid, lane, hc, clock, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } };
   await stamp(pub, wallet, net, 1);
   writeFileSync(a2, JSON.stringify({ networks: [net] }, null, 2));
-  console.log(JSON.stringify({ skyfloor, venue, user: user.address }));
+  console.log(JSON.stringify({ skyfloor, venue, user: user.address, registrar }));
+} else if (cmd === "recover-approval") {
+  // Rebuilt from Hyperliquid's definition (its Python SDK), not from the app's code
+  const { action, signature } = JSON.parse(a1);
+  const signer = await recoverTypedDataAddress({
+    domain: { name: "HyperliquidSignTransaction", version: "1", chainId: Number(BigInt(action.signatureChainId)), verifyingContract: zeroAddress },
+    types: { "HyperliquidTransaction:ApproveAgent": [{ name: "hyperliquidChain", type: "string" }, { name: "agentAddress", type: "address" }, { name: "agentName", type: "string" }, { name: "nonce", type: "uint64" }] },
+    primaryType: "HyperliquidTransaction:ApproveAgent",
+    message: { hyperliquidChain: action.hyperliquidChain, agentAddress: action.agentAddress, agentName: action.agentName, nonce: BigInt(action.nonce) },
+    signature: serializeSignature({ r: signature.r, s: signature.s, v: BigInt(signature.v) }),
+  });
+  console.log(signer);
 } else {
   const net = JSON.parse(readFileSync(a1, "utf8")).networks[0];
   const { pub, wallet } = clients(net.rpc);
@@ -102,6 +117,10 @@ if (cmd === "setup") {
     const last = await pub.readContract({ address: net.lane, abi: artifact("MockLane").abi, functionName: "lastNonce" });
     await call(pub, wallet, net.lane, "MockLane", "settle", [last]);
     console.log("settled", String(last));
+  } else if (cmd === "unbind") {
+    const link = await pub.readContract({ address: net.venue, abi: artifact("ElysiumVenue").abi, functionName: "linkOf", args: [user.address] });
+    await call(pub, wallet, net.lane, "MockLane", "unbind", [link]);
+    console.log("unbound", link);
   } else if (cmd === "keeper") {
     const keeper = createKeeper({ publicClient: pub, walletClient: wallet(keeperAccount), address: net.skyfloor });
     const sent = await keeper.tick();

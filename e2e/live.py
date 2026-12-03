@@ -1,10 +1,13 @@
 # End-to-end test of the app (site/live.html) against a local chain, twice. With the mock venue: connect a
 # wallet, allow Skyfloor, fund, open a plan, see a keeper trim it after a drop, restart it, then stop and
 # sell everything. With the real Elysium venue (mock lane and mock HyperCore behind it): connect, link the
-# account, open, watch the order fill, a keeper trim after a drop, then stop and sell.
+# account, approve Skyfloor on Hyperliquid (a stand-in for its API that checks each signed approval), fix the
+# market settings it flags, open, watch the order fill, a keeper trim after a drop, rebind a lapsed link,
+# renew an expired approval, then stop and sell.
 # Needs anvil and forge build artifacts (contracts/out), Node with the root devDependencies,
 # Python Playwright and Chrome. Usage: python3 e2e/live.py [screenshot dir]
-import asyncio, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import asyncio, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
+from urllib.parse import urlparse
 from playwright.async_api import async_playwright, expect
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,7 +38,56 @@ SHIM = """
 })();
 """
 
-async def mock_flow(page, cfg):
+CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*"}
+
+class FakeHyperliquid:
+    """Hyperliquid's API as the app uses it. Takes an approval only if it is signed by the user, for
+    Skyfloor's agent, on the testnet, the way Hyperliquid's SDK defines it."""
+    def __init__(self, user, registrar):
+        self.user, self.registrar = user.lower(), registrar.lower()
+        self.agents, self.approvals, self.errors = [], [], []
+        self.setting = {"type": "isolated", "value": 20}
+
+    def expire(self):
+        for a in self.agents: a["validUntil"] = int(time.time() * 1000) - 60_000
+
+    def approve(self, body):
+        a = body.get("action") or {}
+        m = re.fullmatch(r"Skyfloor valid_until (\d+)", a.get("agentName", ""))
+        want = int(time.time() * 1000) + 170 * 86_400_000
+        problems = [k for k, ok in [
+            ("type", a.get("type") == "approveAgent"), ("chain", a.get("hyperliquidChain") == "Testnet"),
+            ("signing chain", a.get("signatureChainId") == "0x7a69"), ("agent", a.get("agentAddress") == self.registrar),
+            ("name", bool(m) and abs(int(m.group(1)) - want) < 600_000), ("nonce", body.get("nonce") == a.get("nonce")),
+            ("vault", body.get("vaultAddress", "missing") is None), ("keys", sorted(body) == ["action", "nonce", "signature", "vaultAddress"]),
+        ] if not ok]
+        if not problems and node("recover-approval", json.dumps(body)).lower() != self.user: problems.append("signer")
+        if problems:
+            self.errors.append(f"bad approval ({', '.join(problems)}): {body}")
+            return {"status": "err", "response": "bad approval"}
+        self.approvals.append(body)
+        self.agents = [x for x in self.agents if x["name"] != "Skyfloor"] + [{"name": "Skyfloor", "address": self.registrar, "validUntil": int(m.group(1))}]
+        return {"status": "ok", "response": {"type": "default"}}
+
+    def info(self, body):
+        kind = body.get("type")
+        if kind != "meta" and body.get("user", "").lower() != self.user: self.errors.append(f"asked about someone else: {body}")
+        if kind == "extraAgents": return self.agents
+        if kind == "activeAssetData": return {"user": body["user"], "coin": body["coin"], "leverage": self.setting, "maxTradeSzs": ["0.0", "0.0"], "availableToTrade": ["0.0", "0.0"], "markPx": "40.0"}
+        if kind == "clearinghouseState": return {"marginSummary": {"accountValue": "1000.0"}, "assetPositions": []}
+        if kind == "meta": return {"universe": [{"name": "BTC", "szDecimals": 5, "maxLeverage": 40}, {"name": "HYPE", "szDecimals": 2, "maxLeverage": 10}]}
+        self.errors.append(f"unexpected info request: {body}")
+        return None
+
+    async def handle(self, route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return await route.fulfill(status=204, headers=CORS)
+        path, body = urlparse(req.url).path, req.post_data_json
+        out = self.info(body) if path == "/info" else self.approve(body) if path == "/exchange" else None
+        await route.fulfill(status=200, headers=CORS, content_type="application/json", body=json.dumps(out))
+
+async def mock_flow(page, cfg, hl):
     await expect(page.locator("#net")).to_have_text("Local test chain")
     await page.click("#connect")
     await expect(page.locator("#openCard")).to_be_visible()
@@ -73,16 +125,39 @@ async def mock_flow(page, cfg):
     await expect(page.locator("#openCard")).to_be_visible(timeout=10000)
     await expect(page.locator("#title")).to_have_text("Open a Skyfloor plan")
 
-async def elysium_flow(page, cfg):
+async def elysium_flow(page, cfg, hl):
     await expect(page.locator("#net")).to_have_text("Local Elysium test chain")
     await page.click("#connect")
     await expect(page.locator("#openCard")).to_be_visible()
     await expect(page.locator("#open")).to_be_disabled()
     await expect(page.locator("#agentNote")).to_contain_text("a small contract of your own on Elysium")
+    await expect(page.locator("#agentNote")).to_contain_text("an approval you sign on Hyperliquid")
     await expect(page.locator("#agentNote")).to_contain_text("0.01 HYPE")
     await expect(page.locator("#fundNote")).to_contain_text("$1,000")
+    await expect(page.locator("#stepFund")).to_have_class("done")
+    await expect(page.locator("#marketMsg")).to_contain_text("HYPE is on isolated margin", timeout=10000)
+    await expect(page.locator("#marketActions a")).to_have_attribute("href", "https://app.hyperliquid.test/trade/HYPE")
+
     await page.click("#linkBtn")
-    await expect(page.locator("#stepAgent")).to_have_class("done", timeout=10000)
+    await expect(page.locator("#agentNote")).to_contain_text("Now approve Skyfloor on Hyperliquid", timeout=10000)
+    await expect(page.locator("#stepAgent")).not_to_have_class("done")
+    if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-approve.png"), full_page=True)
+    await page.click("#approveHL")
+    await expect(page.locator("#agentNote")).to_contain_text("Ready. Skyfloor can place and cancel orders on your Hyperliquid account until", timeout=10000)
+    await expect(page.locator("#stepAgent")).to_have_class("done")
+    assert len(hl.approvals) == 1, hl.errors
+    await expect(page.locator("#open")).to_be_disabled()  # still on isolated margin
+
+    hl.setting = {"type": "cross", "value": 3}
+    await expect(page.locator("#marketMsg")).to_contain_text("Set HYPE leverage to 4× or more on Hyperliquid (it's at 3×)", timeout=10000)
+    await expect(page.locator("#open")).to_be_disabled()
+    await page.click("label:has(#preset-careful)")  # tops out at 2×: 3× is enough
+    await expect(page.locator("#marketMsg")).to_be_hidden()
+    await expect(page.locator("#open")).to_be_enabled()
+    await page.click("label:has(#preset-balanced)")
+    await expect(page.locator("#open")).to_be_disabled()
+    hl.setting = {"type": "cross", "value": 10}
+    await expect(page.locator("#marketMsg")).to_be_hidden(timeout=10000)
     await expect(page.locator("#open")).to_be_enabled()
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-open.png"), full_page=True)
 
@@ -99,6 +174,19 @@ async def elysium_flow(page, cfg):
     await expect(page.locator("#pos")).to_contain_text("31.58 at $38.00", timeout=10000)
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-plan.png"), full_page=True)
 
+    # What would stop Skyfloor trading, flagged on the plan: a lapsed binding, then an expired approval
+    await expect(page.locator("#permMsg")).to_be_hidden()
+    node("unbind", cfg)
+    await expect(page.locator("#permMsg")).to_contain_text("isn't bound to your Hyperliquid account", timeout=10000)
+    await page.click("#planRebind")
+    await expect(page.locator("#permMsg")).to_be_hidden(timeout=10000)
+    hl.expire()
+    await expect(page.locator("#permMsg")).to_contain_text("Skyfloor's approval on Hyperliquid ended on", timeout=20000)
+    if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-renew.png"), full_page=True)
+    await page.click("#planApprove")
+    await expect(page.locator("#permMsg")).to_be_hidden(timeout=10000)
+    assert len(hl.approvals) == 2, hl.errors
+
     node("mark", cfg, "38")
     await page.click("#flatten")
     await expect(page.locator("#openCard")).to_be_visible(timeout=10000)
@@ -106,7 +194,7 @@ async def elysium_flow(page, cfg):
 
 async def scenario(kind):
     www = tempfile.mkdtemp()
-    for name in ["live.html", "sim.js", "vendor"]:
+    for name in ["live.html", "sim.js", "hyperliquid.js", "vendor"]:
         os.symlink(os.path.join(ROOT, "site", name), os.path.join(www, name))
     anvil = subprocess.Popen(["anvil", "--port", str(PORT), "--silent"])
     web = subprocess.Popen([sys.executable, "-m", "http.server", str(WEB)], cwd=www, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -121,10 +209,13 @@ async def scenario(kind):
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             await page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, content_type="text/css", body=""))
+            hl = FakeHyperliquid(info["user"], info.get("registrar", "0x0"))
+            await page.route("https://api.hyperliquid.test/**", hl.handle)
             await page.add_init_script(SHIM % (RPC, info["user"]))
             await page.goto(f"http://localhost:{WEB}/live.html", wait_until="networkidle")
-            await (mock_flow if kind == "mock" else elysium_flow)(page, cfg)
+            await (mock_flow if kind == "mock" else elysium_flow)(page, cfg, hl)
             assert not errors, errors
+            assert not hl.errors, hl.errors
             await b.close()
     finally:
         web.terminate()
@@ -137,6 +228,6 @@ async def main():
     await scenario("mock")
     print("e2e, mock venue: connect, allow, fund, open, trim, restart, stop: all passed")
     await scenario("elysium")
-    print("e2e, Elysium venue: connect, link, open, fill, trim, stop and sell: all passed")
+    print("e2e, Elysium venue: connect, link, approve on Hyperliquid, fix settings, open, fill, trim, rebind, renew, stop and sell: all passed")
 
 asyncio.run(main())

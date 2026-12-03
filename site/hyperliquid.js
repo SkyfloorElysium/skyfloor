@@ -81,7 +81,7 @@ export async function approveAgent({ api, chain, chainId, agent, sign, now = Dat
     const action = approveAgentAction({ agent, chain, chainId, nonce, validUntil });
     const signature = splitSignature(await sign(typedData(APPROVE_AGENT, action)));
     const res = await post(api, "/exchange", { action, nonce, signature, vaultAddress: null }, f);
-    if (res?.status !== "ok") throw new HyperliquidError(typeof res?.response === "string" ? res.response : "Hyperliquid refused the approval.");
+    if (res?.status !== "ok") throw Object.assign(new HyperliquidError(typeof res?.response === "string" ? res.response : "no reason given"), { refused: true });
     return action;
   };
   try {
@@ -124,8 +124,9 @@ export async function maxLeverage(api, f = globalThis.fetch) {
 export const leverageNeeded = (cap) => Math.floor(cap + 1e-9) + 1;
 
 /** Whether the account's Hyperliquid settings fit the plan. Returns { ok, problem, fix, note }: `problem` is
- *  what blocks opening and `fix` where to change it; `note` is a warning that doesn't block. */
-export function checkMarket({ coin, cap, setting, maxLev, held = [] }) {
+ *  what blocks opening and `fix` where to change it; `note` is a warning that doesn't block. `opening` is
+ *  false when restarting a running plan, whose own position is expected. */
+export function checkMarket({ coin, cap, setting, maxLev, held = [], opening = true }) {
   const others = held.filter((p) => p.coin !== coin).map((p) => p.coin);
   const note = others.length
     ? `This account also holds ${list(others)}. Skyfloor counts the whole account's value, so gains and losses there move the plan toward or away from its floor.`
@@ -133,6 +134,8 @@ export function checkMarket({ coin, cap, setting, maxLev, held = [] }) {
   const need = leverageNeeded(cap);
   if (maxLev && need > maxLev)
     return { ok: false, problem: `${coin} allows at most ${maxLev}× on Hyperliquid, and the plan needs room above its top leverage. Keep "Most leverage after gains" below ${maxLev}×.`, fix: "", note };
+  if (opening && held.some((p) => p.coin === coin))
+    return { ok: false, problem: `This account already holds a ${coin} position. Close it on Hyperliquid first: a plan opens on an empty position.`, fix: "trade", note };
   if (!setting) return { ok: false, problem: `Couldn't read your ${coin} settings on Hyperliquid. Try again in a moment.`, fix: "", note };
   if (!setting.cross)
     return { ok: false, problem: `${coin} is on isolated margin in your Hyperliquid account. Switch it to cross: Skyfloor counts the whole account behind the position.`, fix: "trade", note };

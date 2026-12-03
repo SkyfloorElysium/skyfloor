@@ -97,7 +97,7 @@ test("approveAgent passes other refusals on, and fails cleanly when Hyperliquid 
   const user = privateKeyToAccount(SDK_KEY);
   const args = { api: "https://hl", chain: "Mainnet", chainId: 1, agent: "0x0000000000000000000000000000000000005161", sign: sign(user) };
   const refusing = fakeFetch(() => ({ json: { status: "err", response: "Must deposit before performing actions." } }));
-  await assert.rejects(HL.approveAgent({ ...args, fetch: refusing }), (e) => e instanceof HL.HyperliquidError && /deposit/.test(e.message));
+  await assert.rejects(HL.approveAgent({ ...args, fetch: refusing }), (e) => e instanceof HL.HyperliquidError && e.refused && /deposit/.test(e.message));
   assert.equal(refusing.calls.length, 1);
   const down = async () => { throw new TypeError("Failed to fetch"); };
   await assert.rejects(HL.approveAgent({ ...args, fetch: down }), /Couldn't reach Hyperliquid/);
@@ -151,7 +151,12 @@ test("checkMarket: cross margin and a leverage setting above the plan's top", ()
   assert.equal(top.ok, false);
   assert.match(top.problem, /at most 10×/);
   assert.equal(HL.checkMarket({ coin: "HYPE", cap: 9.5, maxLev: 10, setting: { cross: true, leverage: 10 } }).ok, true);
-  const others = HL.checkMarket({ ...base, setting: { cross: true, leverage: 5 }, held: [{ coin: "BTC", size: 1 }, { coin: "ETH", size: -2 }, { coin: "HYPE", size: 0.5 }] });
-  assert.equal(others.ok, true);
-  assert.match(others.note, /also holds BTC and ETH\./);
+  const held = [{ coin: "BTC", size: 1 }, { coin: "ETH", size: -2 }, { coin: "HYPE", size: 0.5 }];
+  const restart = HL.checkMarket({ ...base, setting: { cross: true, leverage: 5 }, held, opening: false });
+  assert.equal(restart.ok, true, "a running plan's own position is expected");
+  assert.match(restart.note, /also holds BTC and ETH\./);
+  const opening = HL.checkMarket({ ...base, setting: { cross: true, leverage: 5 }, held });
+  assert.equal(opening.ok, false);
+  assert.match(opening.problem, /already holds a HYPE position/);
+  assert.match(opening.note, /also holds BTC and ETH\./);
 });
