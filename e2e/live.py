@@ -197,7 +197,7 @@ async def elysium_flow(page, cfg, hl):
 
 async def scenario(kind):
     www = tempfile.mkdtemp()
-    for name in ["live.html", "sim.js", "hyperliquid.js", "vendor"]:
+    for name in ["live.html", "live.js", "sim.js", "hyperliquid.js", "vendor"]:
         os.symlink(os.path.join(ROOT, "site", name), os.path.join(www, name))
     anvil = subprocess.Popen(["anvil", "--port", str(PORT), "--silent"])
     web = subprocess.Popen([sys.executable, "-m", "http.server", str(WEB)], cwd=www, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -219,6 +219,16 @@ async def scenario(kind):
             await (mock_flow if kind == "mock" else elysium_flow)(page, cfg, hl)
             assert not errors, errors
             assert not hl.errors, hl.errors
+            # The page's Content Security Policy: a script injected into it doesn't run
+            ran = await page.evaluate("""() => new Promise((done) => {
+                window.injected = false;
+                const s = document.createElement("script");
+                s.textContent = "window.injected = true";
+                document.body.appendChild(s);
+                setTimeout(() => done(window.injected), 300);
+            })""")
+            assert ran is False, "an injected inline script ran"
+            assert errors and all("Content Security Policy" in e for e in errors), errors
             await b.close()
     finally:
         web.terminate()

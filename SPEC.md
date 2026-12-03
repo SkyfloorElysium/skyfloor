@@ -57,7 +57,7 @@ Before a plan starts, the owner's account needs funds on Hyperliquid, a link on 
 
 ### Hyperliquid's side
 
-The app (`site/live.html`, with `site/hyperliquid.js`) takes the owner through all of that and checks each part before it lets a plan open:
+The app (`site/live.html`, with `site/live.js` and `site/hyperliquid.js`) takes the owner through all of that and checks each part before it lets a plan open:
 
 - **Funds first.** Hyperliquid only takes an agent approval from an account that has deposited, so funding is step 1.
 - **The approval** is Hyperliquid's `approveAgent` user-signed action: an EIP-712 signature from the owner's wallet, no gas, on whichever chain the wallet is connected to (Hyperliquid reads `signatureChainId`). It is named "Skyfloor", so it can only replace an earlier Skyfloor approval and never another app's agent, and it asks for 170 days (Hyperliquid allows up to 180; if it refused the longer term, the app would ask for its 90-day default). The app reads the approval back from `extraAgents`.
@@ -72,7 +72,7 @@ Hyperliquid's API answers browsers from any site (CORS `*`), so the app calls it
 
 ## What can still go wrong
 
-- **Gaps.** A move larger than about `1 / multiplier` between two reactions skips past the floor before the position can shrink. On Elysium a reaction takes the data's age (150 to 350 ms) plus the lane (about 100 ms); a crash faster than that still gets through. The simulator shows how often this happened in real history at hourly and daily speeds.
+- **Gaps.** A move larger than about `1 / multiplier` between two reactions skips past the floor before the position can shrink. On Elysium a reaction takes the data's age (150 to 350 ms) plus the lane (about 100 ms); a crash faster than that still gets through. The simulator shows how often this happened in real history at hourly and daily speeds. A stop resting on HyperCore would narrow this further, if the lane takes trigger orders (see What Kinetiq has published).
 - **Keepers.** If nobody calls `rebalance`, nothing protects the position. Skyfloor will run keepers, and anyone else can. When an account's orders come back refused in a row, the keeper backs off, so a missing approval or a leverage setting that is too low costs a few tries rather than one on every reading: orders that add risk wait after two refusals (30 s, doubling to 30 minutes), orders that cut risk only after five (5 s, doubling), because a trim can miss its limit in a fast market and the next one must not wait. A fill clears the streak. With Hyperliquid's API set, a keeper also asks whether an account with refused orders still has its approval, and leaves it alone until the owner renews it; it never asks about an account whose orders fill, and if Hyperliquid can't be reached it sends anyway. Another keeper that doesn't back off spends its own gas and the account's escrow for results.
 - **Price pushing.** A keeper cannot pick sizes, but a trader could push the mark to set off a rebalance and trade against it. The slippage bound limits the damage, and the venue only trades the markets it was deployed with (`SKYFLOOR_MARKETS`; for v0 BTC, ETH, SOL and HYPE), where pushing the mark costs more than it could win.
 - **Shared signers.** An approval on Hyperliquid authorizes a signer, not a contract. If any contract can bind any account and route intents to a signer that account approved, then approving a signer shared between apps (Kinetiq's managed service) lets every contract that names it trade the account: it can't withdraw, but trades alone can lose money, for instance against a thin book. Skyfloor needs either a lane that binds an account only with that account's own consent, or a signer of its own that signs only intents from Skyfloor's links. Kinetiq hasn't said which applies; until it does, the app's "Skyfloor can place and cancel orders and nothing else" rests on one of them, and mainnet waits for the answer.
@@ -102,6 +102,7 @@ Still missing, and assumed in `IElysiumLane.sol` until it is out:
 - whether builder codes ride along with lane orders
 - who may bind an account: whether the lane needs the account's own consent to bind it to a contract, or only the signer's approval on Hyperliquid (see Shared signers)
 - whether the lane can call a contract back within `sendIntent` itself; the venue records an order once `sendIntent` returns its nonce, so a result delivered before then would be dropped and Skyfloor would wait out `orderTimeout`
+- whether an intent can be a trigger order (HyperCore's stop-market) and a cancel by client order id. With both, each plan could keep a reduce-only stop resting on HyperCore at the price where its cushion runs out (for a long, the mark less the cushion divided by the position's size), moved with every rebalance. It would fire inside HyperCore's own engine, without waiting on Elysium, the lane or a keeper, and still fire while any of them is down. In a true gap it fills at the next price, like any stop, so it narrows the gap risk rather than removing it.
 
 ## Live paper test
 
