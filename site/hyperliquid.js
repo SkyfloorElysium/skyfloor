@@ -93,6 +93,23 @@ export async function approveAgent({ api, chain, chainId, agent, sign, now = Dat
   }
 }
 
+/** What an address is on Hyperliquid: { role, owner }, role one of missing, user, agent, vault or
+ *  subAccount, and owner the account an agent trades for (or a sub-account's master). */
+export async function roleOf(api, address, f = globalThis.fetch) {
+  const r = await info(api, { type: "userRole", user: String(address).toLowerCase() }, f);
+  const owner = r?.data?.user ?? r?.data?.master;
+  return { role: typeof r?.role === "string" ? r.role : "missing", owner: owner ? String(owner).toLowerCase() : null };
+}
+
+/** Why `account` can't approve this agent, or "" when it can. Hyperliquid ties each agent to one account,
+ *  so an agent that already trades for someone else can't become this account's too. */
+export function agentConflict({ role, owner }, account) {
+  if (role === "missing" || (role === "agent" && owner === String(account).toLowerCase())) return "";
+  if (role === "agent")
+    return "Skyfloor's agent already trades for another Hyperliquid account, and Hyperliquid ties each agent to one account, so it can't be approved for yours. Nothing was signed.";
+  return "Skyfloor's agent address is a Hyperliquid account of its own, so it can't be approved as an agent. Nothing was signed.";
+}
+
 /** Skyfloor's agent on the account, or null: { name, validUntil } with validUntil in ms. */
 export async function agentOf(api, user, agent, f = globalThis.fetch) {
   const list = await info(api, { type: "extraAgents", user }, f);

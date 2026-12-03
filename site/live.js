@@ -164,6 +164,9 @@ async function permission() { // Skyfloor's approval on Hyperliquid: null, or { 
 }
 async function approveOnHyperliquid(msgEl) {
   registrar ??= await pub.readContract({ address: net.venue, abi: venueAbi, functionName: "registrar" });
+  // An agent belongs to one Hyperliquid account: never ask to approve one that already trades for another.
+  const conflict = HL.agentConflict(await HL.roleOf(hl.api, registrar), account);
+  if (conflict) throw new HL.HyperliquidError(conflict);
   await HL.approveAgent({
     api: hl.api, chain: hl.chain, chainId: await wallet.getChainId(), agent: registrar,
     sign: (td) => wallet.signTypedData(td),

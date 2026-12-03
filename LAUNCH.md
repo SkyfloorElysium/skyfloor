@@ -6,6 +6,7 @@ The order of things on the day Skyfloor goes live, so nothing is done from memor
 
 - `IElysiumLane.sol` matches Kinetiq's interface, and every test passes: `forge test`, `npm test`, the keeper's tests, `python3 e2e/live.py`.
 - The registrar is decided: Kinetiq's managed signer, if binding needs the account's own consent, or a signer of Skyfloor's own that signs only its links' intents.
+- Each account approves an agent of its own (SPEC.md, One agent per account): two test accounts asked to approve must be shown two different addresses.
 - The weekly Hyperliquid API check is green (or run `node tools/hl-check.mjs` from a machine that reaches Hyperliquid).
 
 ## 2. Deploy

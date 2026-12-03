@@ -47,6 +47,7 @@ class FakeHyperliquid:
         self.user, self.registrar = user.lower(), registrar.lower()
         self.agents, self.approvals, self.errors = [], [], []
         self.setting = {"type": "isolated", "value": 20}
+        self.registrar_owner = None  # whose agent the registrar already is on Hyperliquid, if anyone's
 
     def expire(self):
         for a in self.agents: a["validUntil"] = int(time.time() * 1000) - 60_000
@@ -71,11 +72,15 @@ class FakeHyperliquid:
 
     def info(self, body):
         kind = body.get("type")
-        if kind != "meta" and body.get("user", "").lower() != self.user: self.errors.append(f"asked about someone else: {body}")
+        if kind not in ("meta", "userRole") and body.get("user", "").lower() != self.user: self.errors.append(f"asked about someone else: {body}")
         if kind == "extraAgents": return self.agents
         if kind == "activeAssetData": return {"user": body["user"], "coin": body["coin"], "leverage": self.setting, "maxTradeSzs": ["0.0", "0.0"], "availableToTrade": ["0.0", "0.0"], "markPx": "40.0"}
         if kind == "clearinghouseState": return {"marginSummary": {"accountValue": "1000.0"}, "assetPositions": []}
         if kind == "meta": return {"universe": [{"name": "BTC", "szDecimals": 5, "maxLeverage": 40}, {"name": "HYPE", "szDecimals": 2, "maxLeverage": 10}]}
+        if kind == "userRole":
+            if body.get("user") != self.registrar: self.errors.append(f"unexpected userRole: {body}")
+            owner = self.registrar_owner or (self.user if self.agents else None)
+            return {"role": "agent", "data": {"user": owner}} if owner else {"role": "missing"}
         self.errors.append(f"unexpected info request: {body}")
         return None
 
@@ -143,6 +148,11 @@ async def elysium_flow(page, cfg, hl):
     await expect(page.locator("#agentNote")).to_contain_text("Now approve Skyfloor on Hyperliquid", timeout=10000)
     await expect(page.locator("#stepAgent")).not_to_have_class("done")
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-approve.png"), full_page=True)
+    hl.registrar_owner = "0x9999999999999999999999999999999999999999"  # the agent already trades for someone else
+    await page.click("#approveHL")
+    await expect(page.locator("#openMsg")).to_contain_text("already trades for another Hyperliquid account", timeout=10000)
+    assert not hl.approvals, "nothing was signed"
+    hl.registrar_owner = None
     await page.click("#approveHL")
     await expect(page.locator("#agentNote")).to_contain_text("Ready. Skyfloor can place and cancel orders on your Hyperliquid account until", timeout=10000)
     await expect(page.locator("#stepAgent")).to_have_class("done")

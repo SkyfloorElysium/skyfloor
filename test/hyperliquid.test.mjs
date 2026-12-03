@@ -160,3 +160,20 @@ test("checkMarket: cross margin and a leverage setting above the plan's top", ()
   assert.match(opening.problem, /already holds a HYPE position/);
   assert.match(opening.note, /also holds BTC and ETH\./);
 });
+
+test("an agent belongs to one account: who it trades for decides whether this account may approve it", async () => {
+  const me = "0xAbC0000000000000000000000000000000000001";
+  const f = fakeFetch((url, body) => {
+    assert.deepEqual(Object.keys(body), ["type", "user"]);
+    assert.equal(body.type, "userRole");
+    return { json: { "0xagentofme": { role: "agent", data: { user: me } }, "0xagentofsomeone": { role: "agent", data: { user: "0x9999999999999999999999999999999999999999" } }, "0xavault": { role: "vault" }, "0xsub": { role: "subAccount", data: { master: me } } }[body.user] ?? { role: "missing" } };
+  });
+  const role = (a) => HL.roleOf("https://hl", a, f);
+  assert.deepEqual(await role("0xAgentOfMe"), { role: "agent", owner: me.toLowerCase() });
+  assert.deepEqual(await role("0xfresh"), { role: "missing", owner: null });
+  assert.equal(HL.agentConflict(await role("0xfresh"), me), "", "a fresh address may become the agent");
+  assert.equal(HL.agentConflict(await role("0xagentofme"), me), "", "already ours: renewing is fine");
+  assert.match(HL.agentConflict(await role("0xagentofsomeone"), me), /already trades for another Hyperliquid account/);
+  assert.match(HL.agentConflict(await role("0xavault"), me), /a Hyperliquid account of its own/);
+  assert.match(HL.agentConflict(await role("0xsub"), me), /a Hyperliquid account of its own/);
+});

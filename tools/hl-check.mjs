@@ -56,6 +56,9 @@ check("activeAssetData: margin mode and leverage", setting !== null && setting.l
 let unknown;
 try { unknown = await HL.info(MAIN, { type: "activeAssetData", user: fresh, coin: "HYPE" }); } catch (e) { unknown = e.message; }
 check("activeAssetData for an account that doesn't exist (for reference)", null, show(unknown));
+// userRole: who an address is. The app refuses to approve an agent that already trades for someone else.
+const roles = { fresh: await HL.roleOf(MAIN, fresh), vault: await HL.roleOf(MAIN, HLP) };
+check("userRole: an unknown address is missing, HLP is a vault", roles.fresh.role === "missing" && roles.vault.role === "vault", show(roles));
 // HLP trades through child vaults; one of them holds positions, which makes this check mean something.
 const vault = await HL.info(MAIN, { type: "vaultDetails", vaultAddress: HLP });
 let held = [], holder = "";
