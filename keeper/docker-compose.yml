@@ -2,14 +2,18 @@
 # (copy .env.example). Docker starts it again whenever it exits, which it does by itself after five
 # minutes without a successful round. /health is published for an outside monitor; see RUNNING.md.
 # The Telegram alerts run beside it once TELEGRAM_BOT_TOKEN is set: `docker compose --profile alerts up -d`.
-# The test-money demo adds its price feeder: `docker compose --profile demo up -d` (see DEMO.md). To run the
-# demo beside the real thing on one server, give it its own settings and name:
-# `ENV_FILE=.env.demo PUBLISH_PORT=8081 docker compose -p skyfloor-demo --profile demo up -d`.
+# The test-money demo adds its price feeder (`--profile demo`); ops/setup.sh sets it all up, under the
+# name skyfloor-demo (COMPOSE_PROJECT_NAME in .env), so a real keeper on the same server stays apart.
+# See DEMO.md.
+name: skyfloor
+
 services:
   keeper:
     build: .
     restart: unless-stopped
     env_file: ${ENV_FILE:-.env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # an RPC on the server itself, as in CI
     ports:
       - "${PUBLISH_PORT:-8080}:8080"
     healthcheck:
@@ -30,6 +34,8 @@ services:
     profiles: ["alerts"]
     restart: unless-stopped
     env_file: ${ENV_FILE:-.env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # an RPC on the server itself, as in CI
     environment:
       DATA_DIR: /data
     volumes:
@@ -46,6 +52,8 @@ services:
     profiles: ["demo"]
     restart: unless-stopped
     env_file: ${ENV_FILE:-.env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # an RPC on the server itself, as in CI
     logging:
       driver: json-file
       options:

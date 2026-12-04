@@ -476,7 +476,7 @@ if (!net) {
   abis();
   chain = V.defineChain({ id: net.chainId, name: net.name, nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 }, rpcUrls: { default: { http: [net.rpc] } } });
   pub = V.createPublicClient({ chain, transport: V.http(net.rpc), pollingInterval: 500 });
-  $("#net").textContent = net.name;
+  $("#net").textContent = net.testVenue ? "Demo on " + net.name : net.name;
   limit = await pub.readContract({ address: net.skyfloor, abi: skyAbi, functionName: "maxExposure" }).then(num, () => 0);
   $("#title").textContent = "Leverage with a floor";
   $("#where").innerHTML = `Skyfloor contract on ${esc(net.name)}: <span class="addr">${esc(net.skyfloor)}</span>`;

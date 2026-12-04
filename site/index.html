@@ -190,6 +190,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
         <a href="#how">How it works</a>
         <a href="#sim">Simulator</a>
         <a class="navlink" href="app.html">Watch a plan run</a>
+        <a class="navlink" id="demoLink" href="live.html" hidden>Try the demo</a>
       </nav>
     </div>
     <div class="intro">
@@ -366,6 +367,15 @@ const $ = (q) => document.querySelector(q);
 const PREVIEW = !!window.SKYFLOOR_PREVIEW; // a standalone build on made-up prices
 if (PREVIEW) { document.querySelector("#preview").hidden = false; document.querySelector("#simTitle").textContent = "See it on made-up prices"; }
 if (window.SKYFLOOR_DATA) document.querySelector(".navlink").hidden = true; // a one-file build has no other pages
+// Once site/deployments.json lists the demo (test money at Hyperliquid's live prices), point to it.
+if (!window.SKYFLOOR_DATA) fetch("deployments.json").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  const demo = (Array.isArray(d?.networks) ? d.networks : []).find((n) => n.testVenue);
+  if (!demo) return;
+  const link = document.querySelector("#demoLink");
+  link.href = "live.html#" + encodeURIComponent(demo.id);
+  link.hidden = false;
+  document.querySelector(".soon").textContent = "Skyfloor isn't live yet, but its demo is: open a plan with test money at Hyperliquid's live prices, or replay the market below to see what it would have done.";
+}, () => {});
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const COINS = ["HYPE", "BTC", "ETH", "SOL"];
 const PERIODS = { "7d": { days: 7, interval: "5m", label: "7 days", step: "5-minute" }, "30d": { days: 30, interval: "15m", label: "30 days", step: "15-minute" }, "90d": { days: 90, interval: "1h", label: "90 days", step: "hourly" }, "180d": { days: 180, interval: "1h", label: "180 days", step: "hourly" } };

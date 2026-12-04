@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPublicClient, http } from "viem";
-import { differences, entryFor, readDemo, readDeployment } from "../tools/deployment.mjs";
+import { differences, entryFor, place, readDemo, readDeployment } from "../tools/deployment.mjs";
 
 const built = existsSync(new URL("../contracts/out/Skyfloor.sol/Skyfloor.json", import.meta.url));
 const hasAnvil = spawnSync("anvil", ["--version"]).status === 0;
@@ -34,6 +34,12 @@ after(() => {
 });
 
 const base = () => ({ rpc, skyfloor: info.skyfloor, "public-rpc": "https://rpc.example", id: "local", name: "Local", hyperliquid: "Testnet", names: "HYPE:159,BTC:0", "alerts-bot": "SkyfloorAlertsBot" });
+
+test("real deployments come before demos, so the app opens a real one by default", () => {
+  const demo = { id: "demo", testVenue: true }, real = { id: "elysium" }, again = { id: "demo", testVenue: true, fromBlock: 9 };
+  assert.deepEqual(place([demo], real).map((n) => n.id), ["elysium", "demo"]);
+  assert.deepEqual(place([real, demo], again), [real, again], "publishing again replaces the entry");
+});
 
 test("the entry comes from the chain: venue, markets and the block it was deployed in", { skip }, async () => {
   const { entry, d } = await entryFor(base());

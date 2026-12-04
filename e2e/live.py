@@ -93,7 +93,7 @@ class FakeHyperliquid:
         await route.fulfill(status=200, headers=CORS, content_type="application/json", body=json.dumps(out))
 
 async def mock_flow(page, cfg, hl):
-    await expect(page.locator("#net")).to_have_text("Local test chain")
+    await expect(page.locator("#net")).to_have_text("Demo on Local test chain")
     await page.click("#connect")
     await expect(page.locator("#openCard")).to_be_visible()
     await expect(page.locator("#open")).to_be_disabled()
@@ -207,7 +207,7 @@ async def elysium_flow(page, cfg, hl):
 
 async def scenario(kind):
     www = tempfile.mkdtemp()
-    for name in ["live.html", "live.js", "sim.js", "hyperliquid.js", "vendor"]:
+    for name in ["index.html", "data", "live.html", "live.js", "sim.js", "hyperliquid.js", "vendor"]:
         os.symlink(os.path.join(ROOT, "site", name), os.path.join(www, name))
     anvil = subprocess.Popen(["anvil", "--port", str(PORT), "--silent"])
     web = subprocess.Popen([sys.executable, "-m", "http.server", str(WEB)], cwd=www, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -239,6 +239,14 @@ async def scenario(kind):
             })""")
             assert ran is False, "an injected inline script ran"
             assert errors and all("Content Security Policy" in e for e in errors), errors
+            if kind == "mock":
+                # The home page points to the demo once deployments.json lists one
+                home = await b.new_page()
+                await home.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, content_type="text/css", body=""))
+                await home.goto(f"http://localhost:{WEB}/index.html")
+                await expect(home.locator("#demoLink")).to_be_visible()
+                assert await home.locator("#demoLink").get_attribute("href") == "live.html#local"
+                await expect(home.locator(".soon")).to_contain_text("its demo is")
             await b.close()
     finally:
         web.terminate()

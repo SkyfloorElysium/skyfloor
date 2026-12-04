@@ -28,7 +28,7 @@ node tools/deployment.mjs --rpc $ELYSIUM_RPC_URL --skyfloor 0x… --public-rpc h
   --id elysium --name Elysium --explorer https://… --alerts-bot <bot username>
 ```
 
-It reads the venue, the markets and the deployment block from the chain, refuses a Skyfloor and venue that don't belong together, and prints the registrar users will approve on Hyperliquid: check that it is the signer chosen in step 1. Only `--public-rpc` goes into the file; `ELYSIUM_RPC_URL` may carry a key and stays out. Commit `site/deployments.json`: from then on CI checks the entry against the chain on every push.
+It reads the venue, the markets and the deployment block from the chain, refuses a Skyfloor and venue that don't belong together, and prints the registrar users will approve on Hyperliquid: check that it is the signer chosen in step 1. Only `--public-rpc` goes into the file; `ELYSIUM_RPC_URL` may carry a key and stays out. Commit `site/deployments.json`: from then on CI checks the entry against the chain on every push. The home page still says Skyfloor isn't live and points to the demo (`site/index.html`, its `.soon` line and `#demoLink`): change both in the same commit, and keep or retire the demo as `DEMO.md` says. The tool lists real entries before the demo, so `live.html` without a `#id` opens the real one.
 
 ## 4. Keepers and alerts
 

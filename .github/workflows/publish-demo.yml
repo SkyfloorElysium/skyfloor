@@ -1,0 +1,82 @@
+name: Publish the demo
+
+# Puts a demo that ops/setup.sh deployed into the app: writes its entry in site/deployments.json from the
+# chain itself (tools/deployment.mjs), commits it and publishes the site, which then links to the demo.
+# Run it from the Actions tab with what setup.sh printed at the end.
+on:
+  workflow_dispatch:
+    inputs:
+      network:
+        description: The Elysium network the demo runs on
+        type: choice
+        options: [testnet, mainnet]
+        default: testnet
+      skyfloor:
+        description: The demo's Skyfloor address (setup.sh prints it)
+        required: true
+      from_block:
+        description: The block it was deployed in (setup.sh prints it)
+        required: true
+      public_rpc:
+        description: The RPC the app uses; empty on testnet for Kinetiq's public one
+        required: false
+      alerts_bot:
+        description: The Telegram bot's username, when the server runs the alerts
+        required: false
+
+permissions:
+  contents: write # the commit
+  actions: write # starting the Site workflow, which a push from this workflow doesn't
+
+concurrency:
+  group: publish-demo
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Write the demo's entry from the chain
+        env:
+          NETWORK: ${{ inputs.network }}
+          SKYFLOOR: ${{ inputs.skyfloor }}
+          FROM_BLOCK: ${{ inputs.from_block }}
+          PUBLIC_RPC: ${{ inputs.public_rpc }}
+          ALERTS_BOT: ${{ inputs.alerts_bot }}
+        run: |
+          [[ "$SKYFLOOR" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "skyfloor: the 0x address setup.sh printed"; exit 1; }
+          [[ "$FROM_BLOCK" =~ ^[0-9]+$ ]] || { echo "from_block: the block number setup.sh printed"; exit 1; }
+          case "$NETWORK" in
+            testnet) id=elysium-testnet-demo name="Elysium Testnet" chain=99801 rpc="${PUBLIC_RPC:-https://testnet-rpc.elysium.kinetiq.xyz}" ;;
+            mainnet) id=elysium-demo name="Elysium" chain=99901 rpc="$PUBLIC_RPC" ;;
+          esac
+          [[ "$rpc" =~ ^https:// ]] || { echo "public_rpc: an https RPC the app may publish (no key in it)"; exit 1; }
+          bot=()
+          if [ -n "$ALERTS_BOT" ]; then
+            [[ "$ALERTS_BOT" =~ ^@?[A-Za-z0-9_]{5,32}$ ]] || { echo "alerts_bot: the bot's Telegram username"; exit 1; }
+            bot=(--alerts-bot "${ALERTS_BOT#@}")
+          fi
+          node tools/deployment.mjs --demo --rpc "$rpc" --public-rpc "$rpc" --skyfloor "$SKYFLOOR" --from-block "$FROM_BLOCK" \
+            --id "$id" --name "$name" --names HYPE:159,BTC:0,ETH:1,SOL:5 "${bot[@]}"
+          got=$(node -e 'const d = require("./site/deployments.json"); console.log(d.networks.find((n) => n.id === process.argv[1]).chainId)' "$id")
+          [ "$got" = "$chain" ] || { echo "That RPC serves chain $got, not Elysium $NETWORK ($chain)"; exit 1; }
+          node tools/deployment.mjs --check
+      - name: Commit it and publish the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NETWORK: ${{ inputs.network }}
+        run: |
+          if git diff --quiet site/deployments.json; then
+            echo "site/deployments.json already lists this demo"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Publish the demo on Elysium $NETWORK" site/deployments.json
+            git push
+          fi
+          gh workflow run pages.yml --ref "$GITHUB_REF_NAME"

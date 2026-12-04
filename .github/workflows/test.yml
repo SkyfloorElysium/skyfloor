@@ -52,6 +52,69 @@ jobs:
           # the same check docker-compose.yml runs inside the container
           docker exec keeper node -e "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 
+  server-setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: ops/setup.sh sets up a server from nothing, against a local chain
+        run: |
+          anvil --host 0.0.0.0 --port 8545 --silent &
+          for i in $(seq 30); do cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1 && break; sleep 1; done
+          SKYFLOOR_YES=1 SKYFLOOR_NETWORK=local RPC_URL=http://host.docker.internal:8545 timeout 900 bash ops/setup.sh > setup.log 2>&1 &
+          setup=$!
+          # send the gas it asks for, as whoever runs it would; anvil's public development mnemonic,
+          # whose accounts only exist on the local chain
+          FUNDER=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 0)
+          for i in $(seq 600); do grep -q "Send HYPE" setup.log && break; kill -0 "$setup" 2>/dev/null || break; sleep 1; done
+          sleep 2
+          for a in $(grep -oE '^  (keeper|feeder|deployer) +0x[0-9a-fA-F]{40}' setup.log | awk '{print $2}' | sort -u); do
+            cast send --rpc-url http://127.0.0.1:8545 --private-key "$FUNDER" "$a" --value 1ether >/dev/null
+          done
+          status=0; wait "$setup" || status=$?
+          cat setup.log
+          exit "$status"
+      - name: The keeper it started trades a plan on the demo
+        run: |
+          RPC=http://127.0.0.1:8545
+          get() { grep -E "^$1=" keeper/.env | tail -n 1 | cut -d= -f2-; }
+          USER_KEY=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 1)
+          USER=$(cast wallet address --private-key "$USER_KEY")
+          SKY=$(get SKYFLOOR_ADDRESS); VENUE=$(get DEMO_VENUE)
+          cast send --rpc-url $RPC --private-key "$USER_KEY" "$VENUE" "fund(address,uint32,int256)" "$USER" 159 1000000000000000000000 >/dev/null
+          cast send --rpc-url $RPC --private-key "$USER_KEY" "$VENUE" "setAgent(address,address,bool)" "$USER" "$SKY" true >/dev/null
+          # the Balanced preset on HYPE: lose at most 25%, start at 2x, at most 3x, trade 20% off target
+          cast send --rpc-url $RPC --private-key "$USER_KEY" "$SKY" "open(uint32,int8,(uint64,uint64,uint64,uint64,bool))" 159 1 \
+            "(250000000000000000,2000000000000000000,3000000000000000000,200000000000000000,false)" >/dev/null
+          for i in $(seq 30); do curl -fs localhost:8080/health | grep -q '"plans":1' && break; sleep 1; done
+          curl -fs localhost:8080/health | tee /dev/stderr | grep -q '"plans":1'
+          # the feeder stops and HYPE falls 10%: the keeper cuts the position
+          docker compose -f keeper/docker-compose.yml --profile demo stop feeder
+          MARK=$(cast call --rpc-url $RPC "$VENUE" "mark(uint32)(uint256)" 159 | awk '{print $1}')
+          DOWN=$(node -e 'console.log(String(BigInt(process.argv[1]) * 9n / 10n))' "$MARK")
+          cast send --rpc-url $RPC --private-key "$(get FEEDER_KEY)" "$VENUE" "setMarks(uint32[],uint256[])" "[159]" "[$DOWN]" >/dev/null
+          for i in $(seq 30); do curl -fs localhost:8080/health | grep -q '"rebalances":[1-9]' && break; sleep 1; done
+          curl -fs localhost:8080/health | tee /dev/stderr | grep -q '"rebalances":[1-9]'
+          [ "$(cast call --rpc-url $RPC "$SKY" "check(address)(bool,uint256,int256,uint256)" "$USER" | head -n 1)" = false ]
+      - name: Running it again keeps the deployment and starts the feeder again
+        run: |
+          before=$(grep -E "^SKYFLOOR_ADDRESS=" keeper/.env)
+          SKYFLOOR_YES=1 timeout 300 bash ops/setup.sh
+          [ "$(grep -E "^SKYFLOOR_ADDRESS=" keeper/.env)" = "$before" ]
+          docker compose -f keeper/docker-compose.yml --profile demo ps --status running --services | sort | tr '\n' ' ' | grep -q "feeder keeper"
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose -f keeper/docker-compose.yml --profile demo logs --no-color | tail -n 200
+          cat ops/deploy.log 2>/dev/null | tail -n 50 || true
+
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -7,11 +7,12 @@
 //        [--hyperliquid Mainnet|Testnet] [--names HYPE:159,BTC:0] [--escrow 0.01] [--explorer <url>]
 //        [--alerts-bot <username>] [--from-block <n>] [--out site/deployments.json]
 //   node tools/deployment.mjs --demo --rpc <url> --skyfloor <address> --public-rpc <url> --id elysium-demo
-//        --name "Elysium · test money" --names HYPE:159,BTC:0,ETH:1,SOL:5 [--explorer <url>] [--alerts-bot <username>]
+//        --name Elysium --names HYPE:159,BTC:0,ETH:1,SOL:5 [--from-block <n>] [--explorer <url>] [--alerts-bot <username>]
 //   node tools/deployment.mjs --check [--out site/deployments.json]
 //
 // --demo publishes the test-money demo (DemoVenue): its markets are the ones --names lists, which the feeder
-// posts prices for. --rpc may be a private endpoint; only --public-rpc goes into the file, for the app. Market names come
+// posts prices for. --name is the chain's (wallets show it); the app adds that it is the demo.
+// .github/workflows/publish-demo.yml runs it for a demo that ops/setup.sh deployed. --rpc may be a private endpoint; only --public-rpc goes into the file, for the app. Market names come
 // from Hyperliquid's list of markets unless --names gives them. --check reads every entry back from
 // its own public RPC and exits 1 on any difference.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -174,6 +175,13 @@ export async function differences(entry) {
   return out;
 }
 
+// The networks with `entry` in place of any of the same id: real deployments first, then demos, so
+// live.html opens a real one when its address names no network.
+export function place(networks, entry) {
+  const all = [...networks.filter((n) => n.id !== entry.id), entry];
+  return [...all.filter((n) => !n.testVenue), ...all.filter((n) => n.testVenue)];
+}
+
 async function main() {
   const o = args(process.argv.slice(2));
   const file = o.out ? resolve(o.out) : fileURLToPath(new URL("../site/deployments.json", import.meta.url));
@@ -185,7 +193,7 @@ async function main() {
     process.exit(problems.length ? 1 : 0);
   }
   const { entry, d } = await entryFor(o);
-  doc.networks = [...doc.networks.filter((n) => n.id !== entry.id), entry];
+  doc.networks = place(doc.networks, entry);
   writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
   if (o.demo) {
     console.log(`${entry.name}: Skyfloor ${d.skyfloor} on the demo venue ${d.venue}; prices posted by ${d.feeder}; from block ${d.fromBlock}`);
