@@ -240,8 +240,8 @@ test("the live view plays the same plan as the simulation, step by step", () => 
 test("the live view says at which prices the rule acts next", () => {
   const path = S.buildPath(series([100, 100]), []);
   const lv = S.live(path, { dir: 1, ...balanced });
-  lv.advance(1); // opens 20 coins at $100, paying 0.08% of $2,000
-  const E0 = 1000 - 1.6, t = lv.triggers();
+  lv.advance(1); // opens 20 coins at $100, paying the costs and Skyfloor's fee on $2,000
+  const E0 = 1000 - 2000 * (S.DEFAULTS.cost + S.DEFAULTS.fee), t = lv.triggers();
   // It trims once the position is 20% over target: 20P = 1.2 x 8 x (E0 + 20(P - 100) - 750)
   close(t.down, (9.6 * (2750 - E0)) / 172, 1e-6);
   // and adds once it is 20% under: 20P = 0.8 x 8 x (E0 + 20(P - 100) - 750)

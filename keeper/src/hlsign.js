@@ -36,7 +36,13 @@ export function orderWire({ asset, isBuy, limitPx, sz, reduceOnly, tif = "Ioc", 
   return wire;
 }
 
-export const orderAction = (wires, grouping = "na") => ({ type: "order", orders: wires, grouping });
+// The order action. A builder code, { b: address, f: tenths of a basis point }, comes last with its address
+// in lower case, as Hyperliquid's SDK writes it: what is signed depends on the order of the keys.
+export function orderAction(wires, grouping = "na", builder = null) {
+  const action = { type: "order", orders: wires, grouping };
+  if (builder) action.builder = { b: String(builder.b).toLowerCase(), f: Number(builder.f) };
+  return action;
+}
 
 // The hash an L1 action is signed over.
 export function actionHash(action, { nonce, vault = null, expiresAfter = null }) {
@@ -81,8 +87,8 @@ export function orderResult(res) {
 }
 
 // Places orders signed by `agent`. Nonces are per signer and must rise, so the caller passes its own.
-export async function placeOrders({ api, agent, wires, nonce, mainnet, fetch: f = fetch }) {
-  const action = orderAction(wires);
+export async function placeOrders({ api, agent, wires, builder = null, nonce, mainnet, fetch: f = fetch }) {
+  const action = orderAction(wires, "na", builder);
   const signature = await signL1(agent, action, { nonce, mainnet });
   const res = await f(api.replace(/\/$/, "") + "/exchange", {
     method: "POST",

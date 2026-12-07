@@ -20,7 +20,7 @@ contract DemoVenue is IVenue {
     uint256 internal constant MAX_PRICE = 1e36; // the same bound for prices
 
     address public immutable feeder; // the only address that posts prices
-    uint256 public immutable feeRate; // per dollar traded, e.g. 0.00045e18 for Hyperliquid's base taker fee
+    uint256 public immutable feeRate; // per dollar traded: 0.0007e18 is Hyperliquid's base taker fee and Skyfloor's own
 
     mapping(address => mapping(uint32 => Account)) public accounts;
     mapping(address => mapping(address => bool)) public agents;

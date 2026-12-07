@@ -46,6 +46,8 @@ test("the entry comes from the chain: venue, markets and the block it was deploy
   assert.equal(entry.skyfloor.toLowerCase(), info.skyfloor.toLowerCase());
   assert.equal(entry.venue.toLowerCase(), info.venue.toLowerCase());
   assert.equal(d.registrar.toLowerCase(), info.registrar.toLowerCase());
+  assert.equal(d.builder.toLowerCase(), info.builder.toLowerCase());
+  assert.equal(d.builderFee, 25, "Skyfloor's fee, 0.025%, read from the venue");
   assert.deepEqual(entry.assets, { HYPE: 159, BTC: 0 });
   assert.deepEqual(entry.hyperliquid, { api: "https://api.hyperliquid-testnet.xyz", app: "https://app.hyperliquid-testnet.xyz", chain: "Testnet" });
   assert.equal(entry.rpc, "https://rpc.example", "only the public RPC goes into the file");

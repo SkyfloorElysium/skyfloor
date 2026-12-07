@@ -1,6 +1,6 @@
 # The demo: Skyfloor on test money, before the lane
 
-Until Kinetiq's lane goes live, Skyfloor can run on Elysium in full except for the last step: the real contract and rule, the app, keepers and Telegram alerts, trading test money at Hyperliquid's live prices instead of a real account. `DemoVenue` stands in for Hyperliquid. Anyone gives their own account up to $1,000 of test dollars per claim (no more than $10,000 in one market), a feeder posts Hyperliquid's mark prices, and orders fill at the mark when their limit allows, paying Hyperliquid's 0.045% taker fee. Only the feeder can post prices; only an account's owner can fund it or let Skyfloor trade it.
+Until Kinetiq's lane goes live, Skyfloor can run on Elysium in full except for the last step: the real contract and rule, the app, keepers and Telegram alerts, trading test money at Hyperliquid's live prices instead of a real account. `DemoVenue` stands in for Hyperliquid. Anyone gives their own account up to $1,000 of test dollars per claim (no more than $10,000 in one market), a feeder posts Hyperliquid's mark prices, and orders fill at the mark when their limit allows, paying 0.07% of the trade: Hyperliquid's 0.045% taker fee and Skyfloor's own 0.025%, as the real thing will. Only the feeder can post prices; only an account's owner can fund it or let Skyfloor trade it.
 
 It is also the launch, rehearsed: the keepers, the alerts bot and the monitoring run on the real chain, with real RPC endpoints and real gas, weeks before real money depends on them.
 

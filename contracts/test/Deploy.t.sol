@@ -26,6 +26,20 @@ contract DeployTest is Test {
         assertEq(sky.minOrder(), 11e18);
         assertEq(sky.orderTimeout(), 3);
         assertEq(sky.maxExposure(), 10_000e18, "the beta's position limit");
+        assertEq(venue.builder(), address(0), "no builder named, no fee");
+        assertEq(venue.builderFee(), 0);
+
+        // Skyfloor's fee: a builder code at 0.025% unless the fee is given (one test, as tests share the environment)
+        vm.setEnv("SKYFLOOR_BUILDER", vm.toString(address(0xB1D)));
+        venue = ElysiumVenue(address(new Deploy().run().venue()));
+        assertEq(venue.builder(), address(0xB1D));
+        assertEq(venue.builderFee(), 25);
+        vm.setEnv("SKYFLOOR_BUILDER_FEE", "101");
+        Deploy d = new Deploy();
+        vm.expectRevert("SKYFLOOR_BUILDER_FEE: at most 100, 0.1%");
+        d.run();
+        vm.setEnv("SKYFLOOR_BUILDER_FEE", "10");
+        assertEq(ElysiumVenue(address(new Deploy().run().venue())).builderFee(), 10);
     }
 
     function test_DeploysTheDemoOnTestMoneyWithTheRealRule() public {
@@ -33,7 +47,7 @@ contract DeployTest is Test {
         Skyfloor sky = new DeployDemo().run();
         DemoVenue venue = DemoVenue(address(sky.venue()));
         assertEq(venue.feeder(), address(0xFEED));
-        assertEq(venue.feeRate(), 0.00045e18);
+        assertEq(venue.feeRate(), 0.0007e18, "Hyperliquid's taker fee and Skyfloor's");
         assertEq(sky.maxAge(), 60);
         assertEq(sky.maxExposure(), 10_000e18);
         assertEq(sky.minOrder(), 11e18);

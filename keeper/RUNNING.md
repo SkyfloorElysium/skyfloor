@@ -25,7 +25,7 @@ Point an uptime monitor (UptimeRobot, Better Stack or any other) at `http://<ser
 | no round finished for N s, or N rounds failed in a row | The RPC endpoints or the chain are down. The keeper moves between endpoints on its own and restarts itself after five minutes without a round; if it keeps failing, check the providers. |
 | gas balance … below … | Send HYPE on Elysium to the `keeper` address in the answer. The threshold is `MIN_BALANCE_HYPE`. |
 
-`holdingBack` and `withoutApproval` count accounts whose orders keep coming back refused. That is not the keeper's problem: their owners need to renew the approval or fix a setting on Hyperliquid, which the app tells them.
+`holdingBack` and `withoutApproval` count accounts whose orders keep coming back refused. That is not the keeper's problem: their owners need to renew the approval, approve Skyfloor's fee again or fix a setting on Hyperliquid, which the app tells them.
 
 ## Alerts for plan owners
 

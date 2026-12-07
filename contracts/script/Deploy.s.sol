@@ -17,6 +17,11 @@ import {IElysiumLane, IElysiumData} from "../src/elysium/IElysiumLane.sol";
 ///   ELYSIUM_CORE              base address of the HyperCore read precompiles (default 0x...0800)
 ///   SKYFLOOR_MARKETS          HyperCore asset ids the venue may trade, comma-separated, deep markets only;
 ///                             on mainnet BTC 0, ETH 1, SOL 5, HYPE 159 (without SKYFLOOR_VENUE; no default)
+///   SKYFLOOR_BUILDER          collects Skyfloor's fee on every fill, as a Hyperliquid builder code; it needs
+///                             100 USDC on Hyperliquid to collect (optional: without it there is no fee;
+///                             without SKYFLOOR_VENUE)
+///   SKYFLOOR_BUILDER_FEE      that fee in tenths of a basis point (default 25: 0.025%; at most 100, Hyperliquid's
+///                             cap on perps)
 ///   SKYFLOOR_MIN_ORDER        smallest order in USD, 18 decimals (default 11e18: Hyperliquid's $10
 ///                             minimum, plus room for rounding down to the lot)
 ///   SKYFLOOR_SLIPPAGE         limit distance for orders that add risk (default 0.01e18)
@@ -35,6 +40,9 @@ contract Deploy is Script {
         uint256 maxAge = vm.envOr("SKYFLOOR_MAX_AGE", uint256(5));
         uint256 timeout = vm.envOr("SKYFLOOR_ORDER_TIMEOUT", uint256(3));
         uint256 maxExposure = vm.envOr("SKYFLOOR_MAX_EXPOSURE", uint256(10_000e18));
+        address builder = vm.envOr("SKYFLOOR_BUILDER", address(0));
+        uint256 builderFee = builder == address(0) ? 0 : vm.envOr("SKYFLOOR_BUILDER_FEE", uint256(25));
+        require(builderFee <= 100, "SKYFLOOR_BUILDER_FEE: at most 100, 0.1%");
 
         vm.startBroadcast();
         if (venue == address(0)) {
@@ -53,7 +61,10 @@ contract Deploy is Script {
                     vm.envOr("ELYSIUM_CORE", address(0x800)),
                     next,
                     vm.envAddress("ELYSIUM_REGISTRAR"),
-                    markets
+                    markets,
+                    builder,
+                    // forge-lint: disable-next-line(unsafe-typecast)
+                    uint16(builderFee)
                 )
             );
             console.log("ElysiumVenue deployed at", venue);

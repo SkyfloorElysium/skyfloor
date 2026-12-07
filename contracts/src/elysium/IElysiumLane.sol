@@ -27,6 +27,12 @@ interface IElysiumLane {
     /// Emits an order intent for the caller's bound account, encoded as a CoreWriter action; returns its nonce.
     function sendIntent(bytes calldata action) external returns (uint64 nonce);
 
+    /// Like sendIntent, with a Hyperliquid builder code on the order: `builder` collects `fee`, in tenths of
+    /// a basis point of each fill, as long as the account has approved at least that much for it
+    /// (ApproveBuilderFee, which the account signs on Hyperliquid itself). HyperEVM's CoreWriter limit
+    /// order has no such field, so this is the guess least sure of all: a question for Kinetiq.
+    function sendIntentWithBuilder(bytes calldata action, address builder, uint16 fee) external returns (uint64 nonce);
+
     /// Adds HYPE to `app`'s escrow, which pays for result callbacks.
     function depositEscrow(address app) external payable;
 }

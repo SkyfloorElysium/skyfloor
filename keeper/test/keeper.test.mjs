@@ -218,6 +218,40 @@ test("with Hyperliquid's API set, an account whose orders fail and whose approva
   await send(owner, sky.address, sky.abi, "close", [true]);
 });
 
+test("an account whose orders fail and whose approval of Skyfloor's fee is missing waits for its owner too", { skip }, async () => {
+  const owner = await planFor(9);
+  const registrar = "0x0000000000000000000000000000000000005161", builder = "0x0000000000000000000000000000000000000B1D";
+  let approvedFee = 0;
+  const asked = [];
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    asked.push(body);
+    const answer = body.type === "extraAgents" ? [{ name: "Skyfloor", address: registrar, validUntil: clock + 170 * 86_400_000 }] : approvedFee;
+    return { ok: true, status: 200, json: async () => answer };
+  };
+  let clock = 4_000_000;
+  const messages = [];
+  const keeper = createKeeper({ publicClient, walletClient: wallet(keeperAccount), address: sky.address, now: () => clock, hyperliquid: { api: "https://hl.test", registrar, builder: { address: builder, fee: 25 }, fetch }, log: (m, d) => messages.push([m, d]) });
+  assert.deepEqual(await round(keeper), []);
+  await rejecting(true);
+  await mark(44);
+  assert.equal((await round(keeper)).length, 1);
+  await mark(44.5);
+  assert.deepEqual(await round(keeper), [], "the agent is approved but the fee isn't: hold back");
+  assert.deepEqual(asked.find((b) => b.type === "maxBuilderFee"), { type: "maxBuilderFee", user: owner.address.toLowerCase(), builder: builder.toLowerCase() });
+  assert.deepEqual(keeper.status().unapproved, [owner.address]);
+  const held = messages.find(([m]) => m === "no approval on Hyperliquid, waiting for the owner");
+  assert.deepEqual([held[1].feeApproved, held[1].feeNeeded], [0, 25]);
+
+  approvedFee = 25;
+  await rejecting(false);
+  clock += 60_001;
+  await mark(38);
+  assert.equal((await round(keeper)).length, 1, "the fee approved: trading again");
+  assert.deepEqual(keeper.status().unapproved, []);
+  await send(owner, sky.address, sky.abi, "close", [true]);
+});
+
 test("orders that get no answer count as failures too: a lane that stopped answering is backed off", { skip }, async () => {
   const owner = await planFor(5);
   let clock = 3_000_000;

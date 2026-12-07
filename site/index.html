@@ -301,7 +301,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
 <section class="band alt" id="paper" aria-labelledby="paperTitle">
   <div class="wrap">
     <h2 id="paperTitle">Running live on Hyperliquid prices</h2>
-    <p class="lede" style="margin-top:12px" id="paperLede">Every plan below started with $1,000 at the same moment and runs on Hyperliquid's live prices from then on, with the same fees and real hourly funding as the simulator. The settings were fixed before the start; nothing is fitted afterwards. It updates every six hours, with no money at stake.</p>
+    <p class="lede" style="margin-top:12px" id="paperLede">Every plan below started with $1,000 at the same moment and runs on Hyperliquid's live prices from then on, with Hyperliquid's real hourly funding and 0.06% of each trade for its fee and slippage. Skyfloor's own fee here is 0.02%: it was fixed before the start with everything else, so it stays there, a little under the 0.025% Skyfloor now plans to charge. Nothing is fitted afterwards. It updates every six hours, with no money at stake.</p>
     <div class="scroll"><table id="paperTable" class="stack"></table></div>
     <p class="note" style="margin-top:12px" id="paperNote"></p>
   </div>
@@ -345,7 +345,7 @@ ul{margin:16px 0 0;padding-left:1.2em;display:grid;gap:8px;max-width:75ch}
       <li>Each candle is walked open, low, high, close (or open, high, low, close). Real prices zig-zag more inside a candle, which means more rebalancing and higher costs, most of all on the 90 and 180-day windows, which use hourly candles.</li>
       <li id="gapLimit">A drop faster than Skyfloor can react can still push the account below the floor.</li>
       <li>In a choppy market Skyfloor sells after dips and buys after bounces. That slowly eats the cushion, and if the chop lasts it lands on the floor and stays out until you start again.</li>
-      <li>Fills, fees and funding will differ from the model. Skyfloor's fee here is an assumption.</li>
+      <li>Fills, fees and funding will differ from the model. Skyfloor plans to charge 0.025% of each trade it makes, which is set when it launches.</li>
       <li>Skyfloor isn't live yet, and none of this is financial advice.</li>
     </ul>
   </div>
@@ -380,7 +380,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const COINS = ["HYPE", "BTC", "ETH", "SOL"];
 const PERIODS = { "7d": { days: 7, interval: "5m", label: "7 days", step: "5-minute" }, "30d": { days: 30, interval: "15m", label: "30 days", step: "15-minute" }, "90d": { days: 90, interval: "1h", label: "90 days", step: "hourly" }, "180d": { days: 180, interval: "1h", label: "180 days", step: "hourly" } };
 const PRESET_NAMES = { careful: "Careful", balanced: "Balanced", bold: "Bold" };
-const DEF = Object.assign({ coin: "HYPE", period: "30d", dir: 1, lock: false, band: 0.2, cost: 0.0006, fee: 0.0002 }, S.PRESETS.balanced);
+const DEF = Object.assign({ coin: "HYPE", period: "30d", dir: 1, lock: false, band: 0.2, cost: 0.0006, fee: S.DEFAULTS.fee }, S.PRESETS.balanced);
 const RANGES = { maxLoss: [0.05, 0.6], startLev: [0.5, 5], cap: [1, 10], band: [0.05, 0.5], cost: [0.0001, 0.002], fee: [0, 0.001] };
 const st = Object.assign({}, DEF);
 try {
@@ -881,7 +881,7 @@ function renderTable() {
   let title = best === "sky" ? `Skyfloor finished first and its worst point was ${money(r.sky.low)}` : `${nameOf[best][0].toUpperCase() + nameOf[best].slice(1)} finished first; Skyfloor's worst point was ${money(r.sky.low)}`;
   if (safest === "sky" && best !== "sky") title += `, the highest of the leveraged choices`;
   $("#compareTitle").textContent = title + ".";
-  $("#costNote").textContent = `Every trade pays ${pc(st.cost, 3)} for Hyperliquid's taker fee and slippage. Skyfloor's own fee is ${pc(st.fee, 3)} of each trade it makes, an assumption until it launches. Funding uses Hyperliquid's real hourly rates; a plus sign means the position was paid.`;
+  $("#costNote").textContent = `Every trade pays ${pc(st.cost, 3)} for Hyperliquid's taker fee and slippage. Skyfloor's own fee is ${pc(st.fee, 3)} of each trade it makes${st.fee === DEF.fee ? ", its planned builder fee on Hyperliquid" : `; it plans to charge ${pc(DEF.fee, 3)}`}. Funding uses Hyperliquid's real hourly rates; a plus sign means the position was paid.`;
 }
 
 // The live paper test: results.json from tools/paper.mjs, refreshed every six hours

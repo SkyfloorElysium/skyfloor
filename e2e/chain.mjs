@@ -22,7 +22,7 @@ const artifact = (name) => JSON.parse(readFileSync(new URL(`${FILE[name] || name
 const MNEMONIC = "test test test test test test test test test test test junk";
 const [deployer, user, keeperAccount] = [0, 1, 2].map((i) => mnemonicToAccount(MNEMONIC, { addressIndex: i }));
 const wad = (x) => parseUnits(String(x), 18);
-const [cmd, a1, a2] = process.argv.slice(2);
+const [cmd, a1, a2, a3, a4] = process.argv.slice(2);
 
 const clients = (rpc) => {
   const transport = http(rpc);
@@ -80,7 +80,8 @@ if (cmd === "setup") {
   const nonce = await pub.getTransactionCount({ address: deployer.address });
   const next = getContractAddress({ from: deployer.address, nonce: BigInt(nonce + 1) });
   const registrar = "0x0000000000000000000000000000000000005161";
-  const venue = await deploy("ElysiumVenue", [lane, clock, "0x0000000000000000000000000000000000000800", next, registrar, [159, 0]]);
+  const builder = "0x0000000000000000000000000000000000000B1D"; // collects Skyfloor's fee: 0.025% of each fill
+  const venue = await deploy("ElysiumVenue", [lane, clock, "0x0000000000000000000000000000000000000800", next, registrar, [159, 0], builder, 25]);
   const skyfloor = await deploy("Skyfloor", [venue, wad(10), wad(0.01), wad(0.05), 60n, 3n, wad(5000)]); // a beta limit that doesn't bind at $1,000
   if (skyfloor.toLowerCase() !== next.toLowerCase()) throw new Error("Skyfloor didn't land where the venue expects it");
   await call(pub, wallet, hc, "MockHyperCore", "list", [159, 2, 400_000n]); // HYPE at $40
@@ -91,17 +92,27 @@ if (cmd === "setup") {
   const net = { id: "local-elysium", name: "Local Elysium test chain", chainId: 31337, rpc: a1, skyfloor, venue, venueKind: "elysium", resultsEscrow: "0.01", hyperliquid, alertsBot: "SkyfloorAlertsBot", lane, hc, clock, fromBlock: 0, pollMs: 500, assets: { HYPE: 159, BTC: 0 } };
   await stamp(pub, wallet, net, 1);
   writeFileSync(a2, JSON.stringify({ networks: [net] }, null, 2));
-  console.log(JSON.stringify({ skyfloor, venue, user: user.address, registrar }));
+  console.log(JSON.stringify({ skyfloor, venue, user: user.address, registrar, builder }));
 } else if (cmd === "recover-approval") {
-  // Rebuilt from Hyperliquid's definition (its Python SDK), not from the app's code
+  // Rebuilt from Hyperliquid's definitions (its Python SDK), not from the app's code
   const { action, signature } = JSON.parse(a1);
-  const signer = await recoverTypedDataAddress({
-    domain: { name: "HyperliquidSignTransaction", version: "1", chainId: Number(BigInt(action.signatureChainId)), verifyingContract: zeroAddress },
-    types: { "HyperliquidTransaction:ApproveAgent": [{ name: "hyperliquidChain", type: "string" }, { name: "agentAddress", type: "address" }, { name: "agentName", type: "string" }, { name: "nonce", type: "uint64" }] },
-    primaryType: "HyperliquidTransaction:ApproveAgent",
-    message: { hyperliquidChain: action.hyperliquidChain, agentAddress: action.agentAddress, agentName: action.agentName, nonce: BigInt(action.nonce) },
-    signature: serializeSignature({ r: signature.r, s: signature.s, v: BigInt(signature.v) }),
-  });
+  const domain = { name: "HyperliquidSignTransaction", version: "1", chainId: Number(BigInt(action.signatureChainId)), verifyingContract: zeroAddress };
+  const sig = serializeSignature({ r: signature.r, s: signature.s, v: BigInt(signature.v) });
+  const signer = action.type === "approveBuilderFee"
+    ? await recoverTypedDataAddress({
+        domain,
+        types: { "HyperliquidTransaction:ApproveBuilderFee": [{ name: "hyperliquidChain", type: "string" }, { name: "maxFeeRate", type: "string" }, { name: "builder", type: "address" }, { name: "nonce", type: "uint64" }] },
+        primaryType: "HyperliquidTransaction:ApproveBuilderFee",
+        message: { hyperliquidChain: action.hyperliquidChain, maxFeeRate: action.maxFeeRate, builder: action.builder, nonce: BigInt(action.nonce) },
+        signature: sig,
+      })
+    : await recoverTypedDataAddress({
+        domain,
+        types: { "HyperliquidTransaction:ApproveAgent": [{ name: "hyperliquidChain", type: "string" }, { name: "agentAddress", type: "address" }, { name: "agentName", type: "string" }, { name: "nonce", type: "uint64" }] },
+        primaryType: "HyperliquidTransaction:ApproveAgent",
+        message: { hyperliquidChain: action.hyperliquidChain, agentAddress: action.agentAddress, agentName: action.agentName, nonce: BigInt(action.nonce) },
+        signature: sig,
+      });
   console.log(signer);
 } else {
   const net = JSON.parse(readFileSync(a1, "utf8")).networks[0];
@@ -115,6 +126,10 @@ if (cmd === "setup") {
       await call(pub, wallet, net.venue, "DemoVenue", "setMarks", [[159], [wad(a2)]]);
     }
     console.log("mark", a2);
+  } else if (cmd === "approve-builder-fee") {
+    // What Hyperliquid does once an account approves a builder fee: HyperCore lets its orders carry it
+    await call(pub, wallet, net.hc, "MockHyperCore", "approveBuilderFee", [a2, a3, Number(a4)]);
+    console.log("approved", a4);
   } else if (cmd === "settle") {
     const last = await pub.readContract({ address: net.lane, abi: artifact("MockLane").abi, functionName: "lastNonce" });
     await call(pub, wallet, net.lane, "MockLane", "settle", [last]);

@@ -1,6 +1,6 @@
 // Hyperliquid's own API, for the parts of setting up Skyfloor that happen on Hyperliquid rather than on
-// Elysium: approving Skyfloor's agent (one wallet signature, no gas), and reading the account's agents,
-// positions and market settings. The signer and fetch are passed in, so the app and the Node tests run
+// Elysium: approving Skyfloor's agent and its fee (a wallet signature each, no gas), and reading the
+// account's agents, fee approvals, positions and market settings. The signer and fetch are passed in, so the app and the Node tests run
 // the same code. Signing follows Hyperliquid's Python SDK (user-signed actions, EIP-712).
 
 export const AGENT_NAME = "Skyfloor";
@@ -19,6 +19,19 @@ export const APPROVE_AGENT = {
     { name: "nonce", type: "uint64" },
   ],
 };
+
+// Skyfloor's fee is a Hyperliquid builder code: the account approves the most a builder may charge, in
+// tenths of a basis point of each fill, and Hyperliquid refuses orders whose builder fee exceeds it.
+export const APPROVE_BUILDER_FEE = {
+  primaryType: "HyperliquidTransaction:ApproveBuilderFee",
+  fields: [
+    { name: "hyperliquidChain", type: "string" },
+    { name: "maxFeeRate", type: "string" },
+    { name: "builder", type: "address" },
+    { name: "nonce", type: "uint64" },
+  ],
+};
+export const MAX_BUILDER_FEE = 100; // Hyperliquid's cap on perps: 0.1%
 
 export class HyperliquidError extends Error {}
 
@@ -50,6 +63,25 @@ export function approveAgentAction({ agent, chain, chainId, nonce, validUntil })
     hyperliquidChain: chain,
     agentAddress: String(agent).toLowerCase(),
     agentName: validUntil ? `${AGENT_NAME} valid_until ${validUntil}` : AGENT_NAME,
+    nonce,
+  };
+}
+
+/** A builder fee in tenths of a basis point as Hyperliquid's approval writes it: a percentage, 25 is
+ *  "0.025%". */
+export function feeRate(tenths) {
+  const n = Number(tenths);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_BUILDER_FEE) throw new HyperliquidError("A builder fee is a whole number of tenths of a basis point, 0 to 100.");
+  return (n / 1000).toFixed(3).replace(/\.?0+$/, "") + "%";
+}
+
+export function approveBuilderFeeAction({ builder, fee, chain, chainId, nonce }) {
+  return {
+    type: "approveBuilderFee",
+    signatureChainId: "0x" + Number(chainId).toString(16),
+    hyperliquidChain: chain,
+    maxFeeRate: feeRate(fee),
+    builder: String(builder).toLowerCase(),
     nonce,
   };
 }
@@ -91,6 +123,24 @@ export async function approveAgent({ api, chain, chainId, agent, sign, now = Dat
     onRetry?.();
     return attempt(0);
   }
+}
+
+/** Approves Skyfloor's fee on the signer's Hyperliquid account: up to `fee` tenths of a basis point of each
+ *  fill, for orders that carry `builder`'s code. Hyperliquid never charges more than the account approved,
+ *  and a new approval replaces the old one (0 withdraws it). */
+export async function approveBuilderFee({ api, chain, chainId, builder, fee, sign, now = Date.now, fetch: f = globalThis.fetch }) {
+  const nonce = now();
+  const action = approveBuilderFeeAction({ builder, fee, chain, chainId, nonce });
+  const signature = splitSignature(await sign(typedData(APPROVE_BUILDER_FEE, action)));
+  const res = await post(api, "/exchange", { action, nonce, signature, vaultAddress: null }, f);
+  if (res?.status !== "ok") throw Object.assign(new HyperliquidError(typeof res?.response === "string" ? res.response : "no reason given"), { refused: true });
+  return action;
+}
+
+/** The most `builder` may charge the account, in tenths of a basis point: 0 when nothing is approved. */
+export async function builderFeeOf(api, user, builder, f = globalThis.fetch) {
+  const n = Number(await info(api, { type: "maxBuilderFee", user: String(user).toLowerCase(), builder: String(builder).toLowerCase() }, f));
+  return Number.isFinite(n) ? n : 0;
 }
 
 /** What an address is on Hyperliquid: { role, owner }, role one of missing, user, agent, vault or

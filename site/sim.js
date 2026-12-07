@@ -23,7 +23,7 @@
   const DEFAULTS = {
     start: 1000,     // USDC in the account at the start
     cost: 0.0006,    // taker fee + slippage, per dollar traded
-    fee: 0.0002,     // Skyfloor fee, per dollar traded (Skyfloor only)
+    fee: 0.00025,    // Skyfloor's fee, per dollar traded (Skyfloor only): its Hyperliquid builder fee
     minOrder: 10,    // Hyperliquid's smallest order, in dollars
     mmr: 0.05,       // maintenance margin rate: 1 / (2 x the market's max leverage)
     band: 0.2,       // rebalance once exposure is this far (relative) from its target

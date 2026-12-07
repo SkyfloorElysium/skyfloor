@@ -22,6 +22,8 @@ contract MockHyperCore {
     mapping(address => mapping(uint32 => int64)) public szi;
     mapping(address => mapping(uint32 => bool)) public isolated;
     uint256 public feeRate; // per dollar traded, 18 decimals
+    mapping(address => mapping(address => uint16)) public maxBuilderFee; // user => builder => approved, tenths of a bp
+    mapping(address => int256) public builderEarned; // builder => fees collected, USD x 1e6
 
     function list(uint32 perp, uint8 szDecimals, uint64 markRaw) external {
         if (!perps[perp].listed) listed.push(perp);
@@ -42,6 +44,11 @@ contract MockHyperCore {
 
     function setIsolated(address user, uint32 perp, bool on) external {
         isolated[user][perp] = on;
+    }
+
+    /// The account approves (or, with 0, revokes) what `builder` may charge it, as ApproveBuilderFee does.
+    function approveBuilderFee(address user, address builder, uint16 fee) external {
+        maxBuilderFee[user][builder] = fee;
     }
 
     function setFeeRate(uint256 r) external {
@@ -85,7 +92,7 @@ contract MockHyperCore {
     /// isn't a whole number of lots, the price isn't a valid tick, a reduce-only order would grow the
     /// position, or the mark is past the limit; otherwise filled in full at the mark.
     function execute(address user, uint32 perp, bool isBuy, uint64 limitPx, uint64 sz, bool reduceOnly)
-        external
+        public
         returns (bool ok, int64 filled)
     {
         Perp memory p = perps[perp];
@@ -109,6 +116,27 @@ contract MockHyperCore {
         cash[user] -= notional;
         cash[user] -= int256(uint256(notional < 0 ? -notional : notional) * feeRate / 1e18);
         return (true, filled);
+    }
+
+    /// The same with a builder code, as HyperCore takes it: refused unless the user approved at least `fee`
+    /// for `builder`, which then collects `fee` tenths of a basis point of the fill.
+    function executeWithBuilder(
+        address user,
+        uint32 perp,
+        bool isBuy,
+        uint64 limitPx,
+        uint64 sz,
+        bool reduceOnly,
+        address builder,
+        uint16 fee
+    ) external returns (bool ok, int64 filled) {
+        if (maxBuilderFee[user][builder] < fee) return (false, 0);
+        (ok, filled) = execute(user, perp, isBuy, limitPx, sz, reduceOnly);
+        if (!ok) return (ok, filled);
+        int256 notional = int256(filled) * int256(uint256(perps[perp].markRaw));
+        int256 charge = (notional < 0 ? -notional : notional) * int256(uint256(fee)) / 100_000;
+        cash[user] -= charge;
+        builderEarned[builder] += charge;
     }
 
     function _known(uint32 perp) internal view {
@@ -174,6 +202,8 @@ contract MockLane is IElysiumLane {
     mapping(address => uint256) public escrow;
     mapping(uint64 => Intent) public intents;
     mapping(uint64 => bytes) public actions;
+    mapping(uint64 => address) public builderOf; // the builder code on an intent, if any
+    mapping(uint64 => uint16) public builderFeeOf;
     uint64 public lastNonce;
 
     constructor(MockHyperCore hc_) {
@@ -190,7 +220,7 @@ contract MockLane is IElysiumLane {
         boundAccount[app] = address(0);
     }
 
-    function sendIntent(bytes calldata action) external returns (uint64 nonce) {
+    function sendIntent(bytes calldata action) public returns (uint64 nonce) {
         address user = boundAccount[msg.sender];
         require(user != address(0), "not bound");
         require(action.length == 4 + 7 * 32, "bad length");
@@ -202,6 +232,12 @@ contract MockLane is IElysiumLane {
         it.user = user;
         (it.asset, it.isBuy, it.limitPx, it.sz, it.reduceOnly, it.tif, it.cloid) =
             abi.decode(action[4:], (uint32, bool, uint64, uint64, bool, uint8, uint128));
+    }
+
+    function sendIntentWithBuilder(bytes calldata action, address builder, uint16 fee) external returns (uint64 nonce) {
+        nonce = sendIntent(action);
+        builderOf[nonce] = builder;
+        builderFeeOf[nonce] = fee;
     }
 
     function depositEscrow(address app) external payable {
@@ -228,7 +264,10 @@ contract MockLane is IElysiumLane {
         Intent memory it = intents[nonce];
         require(it.app != address(0), "no such intent");
         require(it.tif == 3, "not immediate-or-cancel");
-        return hc.execute(it.user, it.asset, it.isBuy, it.limitPx, it.sz, it.reduceOnly);
+        address b = builderOf[nonce];
+        if (b == address(0)) return hc.execute(it.user, it.asset, it.isBuy, it.limitPx, it.sz, it.reduceOnly);
+        return
+            hc.executeWithBuilder(it.user, it.asset, it.isBuy, it.limitPx, it.sz, it.reduceOnly, b, builderFeeOf[nonce]);
     }
 }
 

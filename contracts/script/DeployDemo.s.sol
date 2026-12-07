@@ -10,13 +10,14 @@ import {DemoVenue} from "../src/demo/DemoVenue.sol";
 /// on a move or every 20 seconds rather than every block. The key comes from forge's own options, or
 /// from DEPLOYER_KEY when ops/setup.sh deploys from a server:
 ///   DEMO_FEEDER   the address the price feeder signs with (keeper/src/feeder-main.js)
-///   DEMO_FEE      taker fee per dollar traded (default 0.00045e18, Hyperliquid's base rate)
+///   DEMO_FEE      fee per dollar traded (default 0.0007e18: Hyperliquid's 0.045% base taker fee and
+///                 Skyfloor's own 0.025%, what a trade on the real thing pays)
 ///   DEPLOYER_KEY  optional: the key to deploy with, instead of --account or --private-key
 /// forge script script/DeployDemo.s.sol --rpc-url $ELYSIUM_RPC_URL --account deployer --broadcast
 contract DeployDemo is Script {
     function run() external returns (Skyfloor sky) {
         address feeder = vm.envAddress("DEMO_FEEDER");
-        uint256 fee = vm.envOr("DEMO_FEE", uint256(0.00045e18));
+        uint256 fee = vm.envOr("DEMO_FEE", uint256(0.0007e18));
         uint256 key = vm.envOr("DEPLOYER_KEY", uint256(0));
         if (key != 0) vm.startBroadcast(key);
         else vm.startBroadcast();

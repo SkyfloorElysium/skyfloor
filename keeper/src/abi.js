@@ -17,8 +17,13 @@ export const skyfloorAbi = parseAbi([
   "error NoPrice()",
 ]);
 
-// The Elysium venue's registrar: the agent each account approves on Hyperliquid.
-export const venueAbi = parseAbi(["function registrar() view returns (address)"]);
+// The Elysium venue's registrar, the agent each account approves on Hyperliquid, and Skyfloor's builder
+// code, whose fee each account approves there too.
+export const venueAbi = parseAbi([
+  "function registrar() view returns (address)",
+  "function builder() view returns (address)",
+  "function builderFee() view returns (uint16)",
+]);
 
 // What the alerts read: every event a plan's owner may want to hear about, and the plan itself.
 const plan = "(uint64 maxLoss, uint64 startLev, uint64 cap, uint64 band, bool lock)";

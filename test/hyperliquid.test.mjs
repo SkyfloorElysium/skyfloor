@@ -105,6 +105,49 @@ test("approveAgent passes other refusals on, and fails cleanly when Hyperliquid 
   await assert.rejects(HL.approveAgent({ ...args, fetch: broken }), /answered 422/);
 });
 
+test("Skyfloor's fee approval is the SDK's ApproveBuilderFee action: a percentage, signed on the wallet's own chain", async () => {
+  const action = HL.approveBuilderFeeAction({ builder: "0xB1D0000000000000000000000000000000000B1D", fee: 25, chain: "Mainnet", chainId: 42161, nonce: 1764720000000 });
+  assert.deepEqual(action, {
+    type: "approveBuilderFee",
+    signatureChainId: "0xa4b1",
+    hyperliquidChain: "Mainnet",
+    maxFeeRate: "0.025%",
+    builder: "0xb1d0000000000000000000000000000000000b1d",
+    nonce: 1764720000000,
+  });
+  const td = HL.typedData(HL.APPROVE_BUILDER_FEE, action);
+  assert.equal(td.primaryType, "HyperliquidTransaction:ApproveBuilderFee");
+  assert.deepEqual(td.types[td.primaryType].map((f) => `${f.type} ${f.name}`), ["string hyperliquidChain", "string maxFeeRate", "address builder", "uint64 nonce"]);
+  const signature = await sdk.signTypedData(td);
+  assert.equal(await recoverTypedDataAddress({ ...td, signature }), sdk.address);
+  assert.deepEqual([0, 1, 10, 25, 100].map(HL.feeRate), ["0%", "0.001%", "0.01%", "0.025%", "0.1%"]);
+  for (const bad of [101, 2.5, -1, "x"]) assert.throws(() => HL.feeRate(bad), HL.HyperliquidError);
+});
+
+test("approveBuilderFee posts the signed action, and builderFeeOf reads what the account approved", async () => {
+  const user = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
+  const f = fakeFetch(() => ({ json: { status: "ok", response: { type: "default" } } }));
+  const args = { api: "https://hl", chain: "Testnet", chainId: 31337, builder: "0x0000000000000000000000000000000000000B1D", fee: 25, sign: sign(user), now: () => 1764720000000 };
+  const action = await HL.approveBuilderFee({ ...args, fetch: f });
+  const { url, body } = f.calls[0];
+  assert.equal(url, "https://hl/exchange");
+  assert.deepEqual(Object.keys(body), ["action", "nonce", "signature", "vaultAddress"]);
+  assert.equal(body.nonce, 1764720000000);
+  assert.equal(body.vaultAddress, null);
+  assert.deepEqual(body.action, action);
+  assert.equal(action.maxFeeRate, "0.025%");
+  const { r, s, v } = body.signature;
+  assert.equal(await recoverTypedDataAddress({ ...HL.typedData(HL.APPROVE_BUILDER_FEE, body.action), signature: r + s.slice(2) + v.toString(16) }), user.address);
+
+  const refusing = fakeFetch(() => ({ json: { status: "err", response: "Must deposit before performing actions." } }));
+  await assert.rejects(HL.approveBuilderFee({ ...args, fetch: refusing }), (e) => e instanceof HL.HyperliquidError && e.refused && /deposit/.test(e.message));
+
+  const q = fakeFetch(() => ({ json: 25 }));
+  assert.equal(await HL.builderFeeOf("https://hl", "0xAbC0000000000000000000000000000000000001", "0x0000000000000000000000000000000000000B1D", q), 25);
+  assert.deepEqual(q.calls[0].body, { type: "maxBuilderFee", user: "0xabc0000000000000000000000000000000000001", builder: "0x0000000000000000000000000000000000000b1d" });
+  assert.equal(await HL.builderFeeOf("https://hl", "0x1", "0x2", fakeFetch(() => ({ json: null }))), 0, "no answer counts as nothing approved");
+});
+
 test("splitSignature takes v as 0/1 or 27/28 and rejects anything else", () => {
   const body = "11".repeat(32) + "22".repeat(32);
   assert.equal(HL.splitSignature("0x" + body + "00").v, 27);

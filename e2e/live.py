@@ -2,8 +2,8 @@
 # wallet, allow Skyfloor, fund, open a plan, see a keeper trim it after a drop, restart it, then stop and
 # sell everything. With the real Elysium venue (mock lane and mock HyperCore behind it): connect, link the
 # account, approve Skyfloor on Hyperliquid (a stand-in for its API that checks each signed approval), fix the
-# market settings it flags, open, watch the order fill, a keeper trim after a drop, rebind a lapsed link,
-# renew an expired approval, then stop and sell.
+# market settings it flags, open, watch the order fill with Skyfloor's fee, a keeper trim after a drop, rebind
+# a lapsed link, renew an expired approval, approve the fee again after it was withdrawn, then stop and sell.
 # Needs anvil and forge build artifacts (contracts/out), Node with the root devDependencies,
 # Python Playwright and Chrome. Usage: python3 e2e/live.py [screenshot dir]
 import asyncio, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
@@ -42,18 +42,37 @@ CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
 
 class FakeHyperliquid:
     """Hyperliquid's API as the app uses it. Takes an approval only if it is signed by the user, for
-    Skyfloor's agent, on the testnet, the way Hyperliquid's SDK defines it."""
-    def __init__(self, user, registrar):
-        self.user, self.registrar = user.lower(), registrar.lower()
-        self.agents, self.approvals, self.errors = [], [], []
+    Skyfloor's agent or its fee, on the testnet, the way Hyperliquid's SDK defines it."""
+    def __init__(self, user, registrar, builder="0x0", cfg=None):
+        self.user, self.registrar, self.builder, self.cfg = user.lower(), registrar.lower(), builder.lower(), cfg
+        self.agents, self.approvals, self.fees, self.errors = [], [], [], []
+        self.max_fee = 0  # what the user approved for Skyfloor's builder, in tenths of a basis point
         self.setting = {"type": "isolated", "value": 20}
         self.registrar_owner = None  # whose agent the registrar already is on Hyperliquid, if anyone's
 
     def expire(self):
         for a in self.agents: a["validUntil"] = int(time.time() * 1000) - 60_000
 
+    def approve_fee(self, body):
+        a = body.get("action") or {}
+        problems = [k for k, ok in [
+            ("chain", a.get("hyperliquidChain") == "Testnet"), ("signing chain", a.get("signatureChainId") == "0x7a69"),
+            ("builder", a.get("builder") == self.builder), ("rate", a.get("maxFeeRate") == "0.025%"),
+            ("nonce", body.get("nonce") == a.get("nonce")), ("vault", body.get("vaultAddress", "missing") is None),
+            ("keys", sorted(body) == ["action", "nonce", "signature", "vaultAddress"]),
+        ] if not ok]
+        if not problems and node("recover-approval", json.dumps(body)).lower() != self.user: problems.append("signer")
+        if problems:
+            self.errors.append(f"bad fee approval ({', '.join(problems)}): {body}")
+            return {"status": "err", "response": "bad fee approval"}
+        self.fees.append(body)
+        self.max_fee = 25
+        node("approve-builder-fee", self.cfg, self.user, self.builder, "25")  # HyperCore now takes the fee on its orders
+        return {"status": "ok", "response": {"type": "default"}}
+
     def approve(self, body):
         a = body.get("action") or {}
+        if a.get("type") == "approveBuilderFee": return self.approve_fee(body)
         m = re.fullmatch(r"Skyfloor valid_until (\d+)", a.get("agentName", ""))
         want = int(time.time() * 1000) + 170 * 86_400_000
         problems = [k for k, ok in [
@@ -74,6 +93,9 @@ class FakeHyperliquid:
         kind = body.get("type")
         if kind not in ("meta", "userRole") and body.get("user", "").lower() != self.user: self.errors.append(f"asked about someone else: {body}")
         if kind == "extraAgents": return self.agents
+        if kind == "maxBuilderFee":
+            if body.get("builder") != self.builder: self.errors.append(f"asked about another builder: {body}")
+            return self.max_fee
         if kind == "activeAssetData": return {"user": body["user"], "coin": body["coin"], "leverage": self.setting, "maxTradeSzs": ["0.0", "0.0"], "availableToTrade": ["0.0", "0.0"], "markPx": "40.0"}
         if kind == "clearinghouseState": return {"marginSummary": {"accountValue": "1000.0"}, "assetPositions": []}
         if kind == "meta": return {"universe": [{"name": "BTC", "szDecimals": 5, "maxLeverage": 40}, {"name": "HYPE", "szDecimals": 2, "maxLeverage": 10}]}
@@ -151,12 +173,13 @@ async def elysium_flow(page, cfg, hl):
     hl.registrar_owner = "0x9999999999999999999999999999999999999999"  # the agent already trades for someone else
     await page.click("#approveHL")
     await expect(page.locator("#openMsg")).to_contain_text("already trades for another Hyperliquid account", timeout=10000)
-    assert not hl.approvals, "nothing was signed"
+    assert not hl.approvals and not hl.fees, "nothing was signed"
     hl.registrar_owner = None
-    await page.click("#approveHL")
+    await page.click("#approveHL")  # two signatures: the agent, then the fee
     await expect(page.locator("#agentNote")).to_contain_text("Ready. Skyfloor can place and cancel orders on your Hyperliquid account until", timeout=10000)
+    await expect(page.locator("#agentNote")).to_contain_text("Skyfloor's fee is 0.025% of each trade it makes")
     await expect(page.locator("#stepAgent")).to_have_class("done")
-    assert len(hl.approvals) == 1, hl.errors
+    assert len(hl.approvals) == 1 and len(hl.fees) == 1, hl.errors
     await expect(page.locator("#open")).to_be_disabled()  # still on isolated margin
 
     hl.setting = {"type": "cross", "value": 3}
@@ -184,7 +207,7 @@ async def elysium_flow(page, cfg, hl):
     assert node("keeper", cfg) == "rebalances 1"
     assert node("settle", cfg) == "settled 2"
     await expect(page.locator("#feed")).to_contain_text("Trimming", timeout=10000)
-    await expect(page.locator("#pos")).to_contain_text("31.58 at $38.00", timeout=10000)
+    await expect(page.locator("#pos")).to_contain_text("31.48 at $38.00", timeout=10000)  # 8 x the cushion, less the $0.50 fee
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-plan.png"), full_page=True)
 
     # What would stop Skyfloor trading, flagged on the plan: a lapsed binding, then an expired approval
@@ -198,7 +221,12 @@ async def elysium_flow(page, cfg, hl):
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-renew.png"), full_page=True)
     await page.click("#planApprove")
     await expect(page.locator("#permMsg")).to_be_hidden(timeout=10000)
-    assert len(hl.approvals) == 2, hl.errors
+    assert len(hl.approvals) == 2 and len(hl.fees) == 1, hl.errors
+    hl.max_fee = 0  # the fee approval withdrawn on Hyperliquid
+    await expect(page.locator("#permMsg")).to_contain_text("Skyfloor's fee isn't approved on your Hyperliquid account anymore", timeout=20000)
+    await page.click("#planApprove")
+    await expect(page.locator("#permMsg")).to_be_hidden(timeout=10000)
+    assert len(hl.approvals) == 2 and len(hl.fees) == 2, "only the fee is signed again"
 
     node("mark", cfg, "38")
     await page.click("#flatten")
@@ -222,7 +250,7 @@ async def scenario(kind):
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             await page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, content_type="text/css", body=""))
-            hl = FakeHyperliquid(info["user"], info.get("registrar", "0x0"))
+            hl = FakeHyperliquid(info["user"], info.get("registrar", "0x0"), info.get("builder", "0x0"), cfg)
             await page.route("https://api.hyperliquid.test/**", hl.handle)
             await page.add_init_script(SHIM % (RPC, info["user"]))
             await page.goto(f"http://localhost:{WEB}/live.html", wait_until="networkidle")

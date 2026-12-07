@@ -53,6 +53,18 @@ test("L1 signatures match the SDK's: a plain action, with a vault, orders with a
   same(await signL1(sdk, stop, { nonce: 0, mainnet: false }), { r: "0x971c554d917c44e0e1b6cc45d8f9404f32172a9d3b3566262347d0302896a2e4", s: "0x206257b104788f80450f8e786c329daa589aa0b32ba96948201ae556d5637eac", v: 28 });
 });
 
+test("a builder code rides last in the order action, its address in lower case, as the SDK writes it", async () => {
+  const wires = [orderWire({ asset: 1, isBuy: true, limitPx: units(100), sz: units(100), reduceOnly: false, tif: "Ioc" })];
+  const plain = orderAction(wires);
+  assert.deepEqual(Object.keys(plain), ["type", "orders", "grouping"], "no builder, no key");
+  const coded = orderAction(wires, "na", { b: "0x0000000000000000000000000000000000000B1D", f: 25 });
+  assert.deepEqual(Object.keys(coded), ["type", "orders", "grouping", "builder"]);
+  assert.deepEqual(coded.builder, { b: "0x0000000000000000000000000000000000000b1d", f: 25 });
+  assert.deepEqual(Object.keys(coded.builder), ["b", "f"]);
+  assert.notEqual(actionHash(coded, { nonce: 0 }), actionHash(plain, { nonce: 0 }), "the fee is part of what the agent signs");
+  // tools/hl-check.mjs has Hyperliquid itself recover the agent from an order signed this way
+});
+
 test("one agent key per account, from one secret: different for every account, the same every time", async () => {
   const secret = "0x" + "42".repeat(32);
   const a = agentKey(secret, "0x00000000000000000000000000000000000000A1");

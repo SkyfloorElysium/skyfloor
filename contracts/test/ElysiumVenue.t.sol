@@ -18,6 +18,8 @@ contract ElysiumVenueTest is Test {
     address constant ALICE = address(0xA11CE);
     address constant BOB = address(0xB0B);
     address constant REGISTRAR = address(0x5161);
+    address constant BUILDER = address(0xB1D); // collects Skyfloor's fee
+    uint16 constant FEE = 25; // 0.025%, in tenths of a basis point
 
     MockHyperCore hc;
     MockLane lane;
@@ -38,13 +40,15 @@ contract ElysiumVenueTest is Test {
         // The venue serves one trader, fixed at deployment, and the trader takes the venue: deploy the
         // venue for the address Skyfloor will get next.
         address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
-        venue = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR, markets());
+        venue = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR, markets(), BUILDER, FEE);
         sky = new Skyfloor(venue, 10e18, 0.01e18, 0.05e18, 5, 3, 0);
         assertEq(address(sky), next);
 
         hc.list(BTC, 5, 987_654); // $98,765.4
         hc.list(HYPE, 2, 400_000); // $40
         hc.fund(ALICE, 1000e6);
+        hc.approveBuilderFee(ALICE, BUILDER, FEE); // as the app asks every account to, on Hyperliquid
+        hc.approveBuilderFee(BOB, BUILDER, FEE);
         tick();
     }
 
@@ -219,10 +223,10 @@ contract ElysiumVenueTest is Test {
     function test_OnlyTheVenueSendsThroughALink() public {
         ElysiumLink l = linkAlice();
         vm.expectRevert(ElysiumLink.NotVenue.selector);
-        l.send(CoreActions.limitOrder(HYPE, true, 40e8, 1e8, false, CoreActions.TIF_IOC, 0));
+        l.send(CoreActions.limitOrder(HYPE, true, 40e8, 1e8, false, CoreActions.TIF_IOC, 0), address(0), 0);
         vm.prank(ALICE);
         vm.expectRevert(ElysiumLink.NotVenue.selector);
-        l.send(CoreActions.limitOrder(HYPE, true, 40e8, 1e8, false, CoreActions.TIF_IOC, 0));
+        l.send(CoreActions.limitOrder(HYPE, true, 40e8, 1e8, false, CoreActions.TIF_IOC, 0), address(0), 0);
     }
 
     function test_OnlyTheLaneReportsToALinkAndOnlyTheLinkToTheVenue() public {
@@ -279,7 +283,7 @@ contract ElysiumVenueTest is Test {
     function test_AnUnknownMarketFailsWithoutBurningTheTransaction() public {
         uint32[] memory odd = new uint32[](1);
         odd[0] = 77; // listed here, but HyperCore has no such market
-        ElysiumVenue v = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, odd);
+        ElysiumVenue v = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, odd, address(0), 0);
         vm.expectRevert(abi.encodeWithSelector(CoreRead.ReadFailed.selector, address(uint160(CORE) + 0x0a)));
         v.accountView(ALICE, 77);
 
@@ -301,11 +305,11 @@ contract ElysiumVenueTest is Test {
 
         uint32[] memory none = new uint32[](0);
         vm.expectRevert();
-        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, none);
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, none, address(0), 0);
         uint32[] memory spot = new uint32[](1);
         spot[0] = 10_000; // spot pairs and builder perps start here
         vm.expectRevert(ElysiumVenue.UnsupportedAsset.selector);
-        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, spot);
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, spot, address(0), 0);
     }
 
     // ---- results
@@ -322,7 +326,7 @@ contract ElysiumVenueTest is Test {
         lane.settle(1);
         assertEq(sky.positionOf(ALICE).pending, 0);
         assertEq(acct(ALICE).size, 50e18);
-        assertEq(acct(ALICE).equity, 1000e18);
+        assertEq(acct(ALICE).equity, 999.5e18, "less Skyfloor's 0.025% of the $2,000 bought");
 
         vm.recordLogs();
         lane.report(1, true, 5_000); // the lane repeats itself
@@ -336,6 +340,57 @@ contract ElysiumVenueTest is Test {
         emit Skyfloor.OrderSettled(ALICE, 1, false, 0);
         lane.settle(1);
         assertEq(acct(ALICE).size, 0);
+    }
+
+    // ---- Skyfloor's fee: a Hyperliquid builder code on every order
+
+    function test_EveryOrderCarriesSkyfloorsBuilderCode() public {
+        openAlice();
+        assertEq(lane.builderOf(1), BUILDER);
+        assertEq(lane.builderFeeOf(1), FEE);
+        int256 before = hc.cash(ALICE);
+        lane.settle(1);
+        // the plan's first order buys $2,000 of HYPE at $40: 0.025% of it is $0.50
+        assertEq(hc.builderEarned(BUILDER), 0.5e6);
+        assertEq(before - hc.cash(ALICE), 2000.5e6, "the position, and the fee on top");
+    }
+
+    function test_AnOrderWhoseFeeTheAccountHasNotApprovedIsRefused() public {
+        hc.approveBuilderFee(ALICE, BUILDER, FEE - 1); // less than Skyfloor charges, or revoked
+        openAlice();
+        vm.expectEmit(true, true, false, true, address(sky));
+        emit Skyfloor.OrderSettled(ALICE, 1, false, 0);
+        lane.settle(1);
+        assertEq(acct(ALICE).size, 0);
+        assertEq(hc.builderEarned(BUILDER), 0);
+    }
+
+    function test_WithoutABuilderOrdersGoOutPlain() public {
+        address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
+        ElysiumVenue plain = new ElysiumVenue(lane, clock, CORE, next, REGISTRAR, markets(), address(0), 0);
+        Skyfloor s = new Skyfloor(plain, 10e18, 0.01e18, 0.05e18, 5, 3, 0);
+        hc.approveBuilderFee(ALICE, BUILDER, 0);
+        vm.startPrank(ALICE);
+        plain.link();
+        s.open(HYPE, 1, balanced());
+        vm.stopPrank();
+        uint64 n = lane.lastNonce();
+        assertEq(lane.builderOf(n), address(0));
+        lane.settle(n);
+        assertGt(plain.accountView(ALICE, HYPE).size, 0, "filled with no approval needed");
+        assertEq(hc.builderEarned(BUILDER), 0);
+    }
+
+    function test_ABuilderAndItsFeeComeTogetherUpToHyperliquidsCap() public {
+        assertEq(venue.builder(), BUILDER);
+        assertEq(venue.builderFee(), FEE);
+        vm.expectRevert(ElysiumVenue.BadBuilderFee.selector);
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets(), BUILDER, 101);
+        vm.expectRevert(ElysiumVenue.BadBuilderFee.selector);
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets(), BUILDER, 0);
+        vm.expectRevert(ElysiumVenue.BadBuilderFee.selector);
+        new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets(), address(0), FEE);
+        assertEq(new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets(), BUILDER, 100).builderFee(), 100);
     }
 
     function test_AReadingFromTheSameSecondAsTheFillIsRefused() public {
@@ -361,7 +416,8 @@ contract ElysiumVenueTest is Test {
         lane.settle(2);
         lane.report(1, true, 5_000); // the lost result turns up late
         assertEq(sky.positionOf(ALICE).pending, 0);
-        assertApproxEqAbs(uint256(acct(ALICE).size) * 38, 1200e18, 0.38e18, "$1,200, within one lot");
+        // 8 times the cushion: $999.50 after the fee, less $100 lost, over the $750 floor
+        assertApproxEqAbs(uint256(acct(ALICE).size) * 38, 1196e18, 0.38e18, "$1,196, within one lot");
     }
 
     function test_AnyoneCanTopUpALinksResults() public {
@@ -371,7 +427,7 @@ contract ElysiumVenueTest is Test {
     }
 
     function test_CoreCloidsAreUniquePerVenue() public {
-        ElysiumVenue other = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets());
+        ElysiumVenue other = new ElysiumVenue(lane, clock, CORE, address(1), REGISTRAR, markets(), BUILDER, FEE);
         assertTrue(venue.coreCloid(1) != other.coreCloid(1));
         assertTrue(venue.coreCloid(1) != venue.coreCloid(2));
         assertEq(venue.coreCloid(1), venue.coreCloid(1));
@@ -417,6 +473,6 @@ contract ElysiumVenueTest is Test {
         assertEq(flat.limitPx, 39.9e8, "5% under $42, so it fills in a fall");
         lane.settle(2);
         assertEq(acct(ALICE).size, 0);
-        assertEq(acct(ALICE).equity, 1100e18);
+        assertEq(acct(ALICE).equity, 1098.975e18, "$100 made, less the fee on $2,000 in and $2,100 out");
     }
 }

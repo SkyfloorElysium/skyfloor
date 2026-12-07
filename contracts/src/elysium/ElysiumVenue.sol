@@ -13,7 +13,10 @@ import {ElysiumLink, ILinkOwner} from "./ElysiumLink.sol";
 ///         from HyperCore's data precompiles, sends Skyfloor's orders as immediate-or-cancel limit orders in
 ///         Hyperliquid's tick and lot sizes, and passes each result back. Orders go out through the user's
 ///         own ElysiumLink, which the user deploys once with link(). The venue serves one trader contract
-///         and a list of markets, both fixed at deployment, and has no owner.
+///         and a list of markets, both fixed at deployment, and has no owner. Skyfloor's fee, if any, rides
+///         on every order as a Hyperliquid builder code, also fixed at deployment: the account approves it
+///         once on Hyperliquid and can lower or revoke it there, and Hyperliquid never charges more than
+///         the account approved.
 /// @dev Main-dex perps only. Amounts on the IVenue side use 18 decimals; HyperCore uses its own units:
 ///      account value in USD x 1e6, sizes in size x 10^szDecimals, mark prices in price x
 ///      10^(6 - szDecimals), and order prices and sizes in value x 1e8.
@@ -21,6 +24,7 @@ contract ElysiumVenue is IVenue, ILinkOwner {
     uint32 internal constant MAX_PERP = 10_000; // ids from here up are spot pairs and builder-deployed perps
     uint8 internal constant MAX_SZ_DECIMALS = 6;
     uint256 internal constant WAD_TO_CORE = 1e10; // 18 decimals to HyperCore's 1e8 order units
+    uint16 public constant MAX_BUILDER_FEE = 100; // Hyperliquid's cap on perps, 0.1%, in tenths of a basis point
 
     struct Order {
         uint128 cloid; // the trader's id for it; 0 once its result is in
@@ -32,6 +36,8 @@ contract ElysiumVenue is IVenue, ILinkOwner {
     address public immutable core; // base address of the HyperCore read precompiles
     address public immutable trader; // the one contract allowed to place orders
     address public immutable registrar; // signs intents for new links; each user can switch theirs
+    address public immutable builder; // collects Skyfloor's fee on every fill, as a Hyperliquid builder code; or zero
+    uint16 public immutable builderFee; // that fee, in tenths of a basis point of each fill: 25 is 0.025%
 
     mapping(uint32 => bool) public listed; // the markets this venue trades: deep ones, where a push on the mark costs more than it could win
     uint32[] internal _markets;
@@ -61,6 +67,7 @@ contract ElysiumVenue is IVenue, ILinkOwner {
     error OrderTooSmall();
     error OrderTooLarge();
     error DuplicateNonce();
+    error BadBuilderFee();
 
     constructor(
         IElysiumLane lane_,
@@ -68,10 +75,16 @@ contract ElysiumVenue is IVenue, ILinkOwner {
         address core_,
         address trader_,
         address registrar_,
-        uint32[] memory markets_
+        uint32[] memory markets_,
+        address builder_,
+        uint16 builderFee_
     ) {
         require(address(lane_) != address(0) && address(data_) != address(0) && core_ != address(0));
         require(trader_ != address(0) && registrar_ != address(0) && markets_.length > 0);
+        // a builder and a fee come together: Hyperliquid refuses a builder code the account never approved
+        if (builderFee_ > MAX_BUILDER_FEE || (builder_ == address(0)) != (builderFee_ == 0)) revert BadBuilderFee();
+        builder = builder_;
+        builderFee = builderFee_;
         lane = lane_;
         data = data_;
         core = core_;
@@ -153,7 +166,7 @@ contract ElysiumVenue is IVenue, ILinkOwner {
 
         bytes memory action =
             CoreActions.limitOrder(asset, isBuy, px64, sz64, reduceOnly, CoreActions.TIF_IOC, coreCloid(cloid));
-        uint64 nonce = l.send(action);
+        uint64 nonce = l.send(action, builder, builderFee);
         mapping(uint64 => Order) storage sent = orders[address(l)];
         if (sent[nonce].cloid != 0) revert DuplicateNonce();
         sent[nonce] = Order({cloid: cloid, szDecimals: szDecimals});

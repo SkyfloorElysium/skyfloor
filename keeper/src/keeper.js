@@ -8,9 +8,9 @@
 // fail in a row: refused, or never answered before the next one went out. Orders that cut
 // risk keep going for longer, since in a fast market a trim can miss its limit and the next one must not
 // wait. With Hyperliquid's API configured, an account whose orders fail and whose approval there has
-// ended is left alone until its owner renews it.
+// ended, or whose approval of Skyfloor's fee is missing, is left alone until its owner approves again.
 import { skyfloorAbi, venueAbi } from "./abi.js";
-import { approvalUntil } from "./hl.js";
+import { approvalUntil, builderFeeOf } from "./hl.js";
 
 export const BACKOFF = {
   addAfter: 2, // failed orders in a row before orders that add risk wait
@@ -34,7 +34,8 @@ export function createKeeper({
   txTimeoutMs = 10_000, // stop waiting for a rebalance that never confirms
   tip, // priority fee (wei) for ordinary rebalances; unset lets the client choose
   protectTip, // priority fee (wei) for rebalances that cut risk; Elysium orders blocks by priority fee
-  hyperliquid, // optional { api, registrar?, fetch? }: check approvals of accounts whose orders fail
+  hyperliquid, // optional { api, registrar?, builder?, fetch? }: check approvals of accounts whose orders fail;
+  // builder is { address, fee } or false for none, read from the venue when not given
   backoff = {},
   batch = CHECK_BATCH,
   now = Date.now,
@@ -44,10 +45,12 @@ export function createKeeper({
   const accounts = new Set();
   const inFlight = new Map(); // account -> { hash, since }
   const streaks = new Map(); // account -> { fails, failedAt, reverts, revertedAt }
-  const approvals = new Map(); // account -> { until, checkedAt }; until 0 when there is no approval
+  const approvals = new Map(); // account -> { until, fee, checkedAt }; until 0 when there is no approval
   let waiting = new Set(); // accounts held back in the last round
   const unreadable = new Set(); // accounts whose last check failed, so a failure is logged once
   let registrar = hyperliquid?.registrar ?? null;
+  let builder = hyperliquid?.builder ?? null; // { address, fee } of Skyfloor's builder code, or false for none
+  const approvedNow = (c) => c.until > now() && (!builder || c.fee >= builder.fee);
   let next = BigInt(fromBlock);
   let caughtUp = false;
 
@@ -124,13 +127,27 @@ export function createKeeper({
       log("approval checks off: the venue names no registrar", {});
       return true;
     }
+    if (builder === null) {
+      try {
+        const venue = await publicClient.readContract({ address, abi: skyfloorAbi, functionName: "venue" });
+        const [b, fee] = await Promise.all(["builder", "builderFee"].map((functionName) => publicClient.readContract({ address: venue, abi: venueAbi, functionName })));
+        builder = Number(fee) > 0 ? { address: b, fee: Number(fee) } : false;
+      } catch {
+        builder = false; // a venue without a builder code
+      }
+    }
     const c = approvals.get(account);
-    if (c && now() - c.checkedAt < (c.until > now() ? 5 * 60_000 : 60_000)) return c.until > now();
+    if (c && now() - c.checkedAt < (approvedNow(c) ? 5 * 60_000 : 60_000)) return approvedNow(c);
     try {
-      const until = await approvalUntil(hyperliquid.api, account, registrar, hyperliquid.fetch);
-      const ok = until > now();
-      if (!c || c.until > now() !== ok) log(ok ? "approval found" : "no approval on Hyperliquid, waiting for the owner", { account, validUntil: until || null });
-      approvals.set(account, { until, checkedAt: now() });
+      const [until, fee] = await Promise.all([
+        approvalUntil(hyperliquid.api, account, registrar, hyperliquid.fetch),
+        builder ? builderFeeOf(hyperliquid.api, account, builder.address, hyperliquid.fetch) : 0,
+      ]);
+      const next = { until, fee, checkedAt: now() };
+      const ok = approvedNow(next);
+      if (!c || approvedNow(c) !== ok)
+        log(ok ? "approval found" : "no approval on Hyperliquid, waiting for the owner", { account, validUntil: until || null, ...(builder && { feeApproved: fee, feeNeeded: builder.fee }) });
+      approvals.set(account, next);
       return ok;
     } catch (e) {
       log("approval check failed", { account, error: e.message });
@@ -198,7 +215,7 @@ export function createKeeper({
     plans: accounts.size,
     inFlight: inFlight.size,
     waiting: [...waiting],
-    unapproved: [...approvals].filter(([, c]) => c.until <= now()).map(([a]) => a),
+    unapproved: [...approvals].filter(([, c]) => !approvedNow(c)).map(([a]) => a),
   });
 
   return { tick, sync, status, accounts, inFlight, streaks };

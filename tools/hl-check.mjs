@@ -1,8 +1,10 @@
 // Checks the parts of Hyperliquid's API that the app relies on, against the real thing:
 //   - a browser on the Skyfloor site may call it (CORS),
 //   - its answers have the shapes site/hyperliquid.js reads,
-//   - an agent approval signed the app's way is recovered by Hyperliquid to the right signer,
-//   - so is an order signed by an agent the way a registrar of Skyfloor's own would sign it.
+//   - an agent approval signed the app's way is recovered by Hyperliquid to the right signer, and so is an
+//     approval of Skyfloor's fee (its builder code),
+//   - so is an order signed by an agent the way a registrar of Skyfloor's own would sign it, with and
+//     without the builder code.
 // Reads go to mainnet. Everything signed comes from throwaway keys that belong to no account and hold no
 // funds, so Hyperliquid can only refuse it: the approval goes to the testnet, the order to both networks,
 // since the two sign differently. Run from CI (.github/workflows/hyperliquid.yml): node tools/hl-check.mjs
@@ -68,6 +70,9 @@ for (const child of vault?.relationship?.data?.childAddresses || []) {
   held = await HL.positions(MAIN, child);
   if (held.length) { holder = child; break; }
 }
+// maxBuilderFee: what an account approved for a builder, in tenths of a basis point; 0 for none.
+const noFee = await HL.info(MAIN, { type: "maxBuilderFee", user: fresh, builder: privateKeyToAccount(generatePrivateKey()).address.toLowerCase() });
+check("maxBuilderFee: a whole number, 0 when nothing is approved", noFee === 0, show(noFee));
 check("clearinghouseState: positions", held.length > 0 && held.every((p) => typeof p.coin === "string" && Number.isFinite(p.size) && p.size !== 0), holder ? `${held.length} positions at ${holder}, e.g. ${show(held.slice(0, 2))}` : "no HLP vault with positions found");
 
 // 3. An approval signed the app's way. The throwaway account has no funds, so Hyperliquid refuses it, and
@@ -90,22 +95,39 @@ for (const chainId of [421614, 31337]) {
   }
 }
 
+// 3b. Skyfloor's fee approved the app's way, refused for the same reason, naming the signer.
+const builder = privateKeyToAccount(generatePrivateKey()).address;
+for (const chainId of [421614, 31337]) {
+  const signer = privateKeyToAccount(generatePrivateKey());
+  const me = signer.address.toLowerCase();
+  try {
+    await HL.approveBuilderFee({ api: TEST, chain: "Testnet", chainId, builder, fee: 25, sign: (td) => signer.signTypedData(td) });
+    check(`fee approval signed on chain ${chainId}: accepted`, (await HL.builderFeeOf(TEST, me, builder)) === 25);
+  } catch (e) {
+    const named = (e.message.match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase());
+    check(`fee approval signed on chain ${chainId}: Hyperliquid read the signer`, named.length ? named.includes(me) : null, `${e.message} (signer ${me})`);
+  }
+}
+
 // 4. An order signed by an agent, the way a registrar of Skyfloor's own would sign it (keeper/src/hlsign.js).
 // The throwaway agent trades for nobody, so Hyperliquid refuses the order, naming the signer it recovered.
 const { agentKey, orderResult, orderWire, placeOrders } = await import("../keeper/src/hlsign.js");
 for (const mainnet of [false, true]) {
-  const agent = privateKeyToAccount(agentKey(generatePrivateKey(), fresh));
-  const me = agent.address.toLowerCase();
-  const res = await placeOrders({
-    api: mainnet ? MAIN : TEST,
-    agent,
-    wires: [orderWire({ asset: 0, isBuy: true, limitPx: 10_000n * 10n ** 8n, sz: 100_000n, reduceOnly: false, tif: "Ioc", cloid: 1n })],
-    nonce: Date.now(),
-    mainnet,
-  });
-  const r = orderResult(res);
-  const named = (String(r.error).match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase());
-  check(`an order signed by an agent on ${mainnet ? "mainnet" : "testnet"}: Hyperliquid read the agent`, !r.ok && (named.length ? named.includes(me) : null), `${r.error} (agent ${me})`);
+  for (const code of [null, { b: builder, f: 25 }]) {
+    const agent = privateKeyToAccount(agentKey(generatePrivateKey(), fresh));
+    const me = agent.address.toLowerCase();
+    const res = await placeOrders({
+      api: mainnet ? MAIN : TEST,
+      agent,
+      wires: [orderWire({ asset: 0, isBuy: true, limitPx: 10_000n * 10n ** 8n, sz: 100_000n, reduceOnly: false, tif: "Ioc", cloid: 1n })],
+      builder: code,
+      nonce: Date.now(),
+      mainnet,
+    });
+    const r = orderResult(res);
+    const named = (String(r.error).match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase());
+    check(`an order${code ? " with Skyfloor's builder code" : ""} signed by an agent on ${mainnet ? "mainnet" : "testnet"}: Hyperliquid read the agent`, !r.ok && (named.length ? named.includes(me) : null), `${r.error} (agent ${me})`);
+  }
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");

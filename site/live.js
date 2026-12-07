@@ -56,6 +56,8 @@ function abis() {
     "function link() payable returns (address)",
     "function linkOf(address account) view returns (address)",
     "function registrar() view returns (address)",
+    "function builder() view returns (address)",
+    "function builderFee() view returns (uint16)",
   ]);
   linkAbi = V.parseAbi(["function rebind(address registrar)"]);
 }
@@ -158,21 +160,44 @@ const hlTtl = () => 5 * (net.pollMs || 3000);
 const RENEW_DAYS = 21;
 const date = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 let registrar = null;
-async function permission() { // Skyfloor's approval on Hyperliquid: null, or { name, validUntil }
+let builder = null; // Skyfloor's fee: { address, fee } with fee in tenths of a basis point, 0 for none
+async function venueTerms() {
   registrar ??= await pub.readContract({ address: net.venue, abi: venueAbi, functionName: "registrar" });
+  builder ??= await Promise.all(["builder", "builderFee"].map((functionName) => pub.readContract({ address: net.venue, abi: venueAbi, functionName })))
+    .then(([address, fee]) => ({ address, fee: Number(fee) }));
+}
+async function permission() { // Skyfloor's approval on Hyperliquid: null, or { name, validUntil }
+  await venueTerms();
   return hlGet("agent", hlTtl() * (mode === "plan" ? 4 : 1), () => HL.agentOf(hl.api, account, registrar));
 }
+async function feeApproved() { // whether the account approved Skyfloor's fee on Hyperliquid
+  await venueTerms();
+  if (!builder.fee) return true;
+  return (await hlGet("fee", hlTtl() * (mode === "plan" ? 4 : 1), () => HL.builderFeeOf(hl.api, account, builder.address))) >= builder.fee;
+}
+const feeText = () => (builder?.fee ? `Skyfloor's fee is ${HL.feeRate(builder.fee)} of each trade it makes, paid on Hyperliquid, which never charges more than you approved.` : "");
+// Signs what Hyperliquid still needs: Skyfloor's agent (new, ended or ending soon), its fee, or both.
 async function approveOnHyperliquid(msgEl) {
-  registrar ??= await pub.readContract({ address: net.venue, abi: venueAbi, functionName: "registrar" });
-  // An agent belongs to one Hyperliquid account: never ask to approve one that already trades for another.
-  const conflict = HL.agentConflict(await HL.roleOf(hl.api, registrar), account);
-  if (conflict) throw new HL.HyperliquidError(conflict);
-  await HL.approveAgent({
-    api: hl.api, chain: hl.chain, chainId: await wallet.getChainId(), agent: registrar,
-    sign: (td) => wallet.signTypedData(td),
-    onRetry: () => say(msgEl, "Hyperliquid wants a shorter approval. Confirm once more in your wallet."),
-  });
-  hlCache.delete("agent");
+  await venueTerms();
+  const [perm, feeOk] = await Promise.all([permission().catch(() => null), feeApproved().catch(() => false)]);
+  const needAgent = !perm || perm.validUntil - Date.now() < RENEW_DAYS * HL.DAY;
+  const chainId = await wallet.getChainId();
+  const sign = (td) => wallet.signTypedData(td);
+  if (needAgent) {
+    // An agent belongs to one Hyperliquid account: never ask to approve one that already trades for another.
+    const conflict = HL.agentConflict(await HL.roleOf(hl.api, registrar), account);
+    if (conflict) throw new HL.HyperliquidError(conflict);
+    await HL.approveAgent({
+      api: hl.api, chain: hl.chain, chainId, agent: registrar, sign,
+      onRetry: () => say(msgEl, "Hyperliquid wants a shorter approval. Confirm once more in your wallet."),
+    });
+    hlCache.delete("agent");
+  }
+  if (!feeOk) {
+    if (needAgent) say(msgEl, "Now Skyfloor's fee: confirm once more in your wallet.");
+    await HL.approveBuilderFee({ api: hl.api, chain: hl.chain, chainId, builder: builder.address, fee: builder.fee, sign });
+    hlCache.delete("fee");
+  }
 }
 let mk = null, mkErr = ""; // the last market reading from Hyperliquid, for st.coin
 async function loadMarket() {
@@ -293,7 +318,7 @@ async function rebind() {
 }
 
 // What letting Skyfloor trade still needs, as [note, buttons]. One next step at a time.
-function agentStep({ agent, linked, funded, perm, approved }) {
+function agentStep({ agent, linked, funded, perm, feeOk, approved }) {
   const any = "Skyfloor needs permission to place and cancel orders on your Hyperliquid account. It can't withdraw or move funds, and you can revoke it at any time.";
   if (net.testVenue) return [any, agent ? "" : `<button type="button" id="approve">Allow Skyfloor on the test venue</button>`];
   if (net.venueKind !== "elysium") return [agent ? "Skyfloor can place and cancel orders on your account, and nothing else." : any + " Approve it on Hyperliquid, then come back.", ""];
@@ -302,14 +327,21 @@ function agentStep({ agent, linked, funded, perm, approved }) {
     return [`Skyfloor trades through a small contract of your own on Elysium, linked to your Hyperliquid account${hl ? ", and an approval you sign on Hyperliquid" : ""}. Together they let it place and cancel orders and nothing else: it can't withdraw or move funds, and you can revoke it at any time.${escrow > 0 ? ` Linking puts ${escrow} HYPE aside to pay for order results.` : ""}`, linkBtn("linkBtn")];
   if (!agent) return ["Your link isn't bound to your Hyperliquid account on Elysium anymore, so Skyfloor can't trade. Bind it again: one transaction.", `<button type="button" id="rebindBtn">Bind it again</button>`];
   if (!hl) return ["Linked. Skyfloor sends orders through a small contract of your own on Elysium. It can place and cancel orders and nothing else, and you can revoke it on Hyperliquid at any time.", ""];
-  if (perm === undefined) return ["Linked. Couldn't reach Hyperliquid to check Skyfloor's approval there. Trying again shortly.", ""];
+  if (perm === undefined || feeOk === undefined) return ["Linked. Couldn't reach Hyperliquid to check Skyfloor's approval there. Trying again shortly.", ""];
+  const fee = feeText() ? " " + feeText() : "";
   if (!approved) {
-    const lead = perm ? `Skyfloor's approval on Hyperliquid ended on ${date(perm.validUntil)}. ` : "Linked. ";
+    const agentOk = !!perm && perm.validUntil > Date.now();
+    const lead = !agentOk && perm ? `Skyfloor's approval on Hyperliquid ended on ${date(perm.validUntil)}. ` : "Linked. ";
     if (!funded) return [lead + "Next, approve Skyfloor on Hyperliquid. Hyperliquid only takes approvals from accounts with funds, so deposit first.", ""];
-    return [lead + `Now approve Skyfloor on Hyperliquid: your wallet signs a message, with no gas. It lasts ${HL.VALID_DAYS} days, and you can revoke it on Hyperliquid's API page at any time.`, `<button type="button" id="approveHL">Approve on Hyperliquid</button>`];
+    const what = agentOk
+      ? "Now approve Skyfloor's fee on Hyperliquid: your wallet signs a message, with no gas. Until then Hyperliquid refuses Skyfloor's orders."
+      : feeOk
+        ? `Now approve Skyfloor on Hyperliquid: your wallet signs a message, with no gas. It lasts ${HL.VALID_DAYS} days, and you can revoke it on Hyperliquid's API page at any time.`
+        : `Now approve Skyfloor on Hyperliquid: your wallet signs two messages, with no gas. One lets Skyfloor place and cancel orders for ${HL.VALID_DAYS} days, which you can revoke on Hyperliquid's API page at any time; the other approves its fee.`;
+    return [lead + what + fee, `<button type="button" id="approveHL">Approve on Hyperliquid</button>`];
   }
   const soon = perm.validUntil - Date.now() < RENEW_DAYS * HL.DAY;
-  return [`Ready. Skyfloor can place and cancel orders on your Hyperliquid account until ${date(perm.validUntil)}, and nothing else. You can revoke it on Hyperliquid's API page at any time.`, soon ? `<button type="button" id="approveHL">Renew the approval</button>` : ""];
+  return [`Ready. Skyfloor can place and cancel orders on your Hyperliquid account until ${date(perm.validUntil)}, and nothing else. You can revoke it on Hyperliquid's API page at any time.` + fee, soon ? `<button type="button" id="approveHL">Renew the approval</button>` : ""];
 }
 
 async function showOpen() {
@@ -318,17 +350,18 @@ async function showOpen() {
   $("#planCard").hidden = true;
   const asset = net.assets[st.coin];
   const elysium = net.venueKind === "elysium";
-  const [agent, view, link, perm] = await Promise.all([
+  const [agent, view, link, perm, feeOk] = await Promise.all([
     pub.readContract({ address: net.venue, abi: venueAbi, functionName: "isAgent", args: [account, net.skyfloor] }),
     pub.readContract({ address: net.venue, abi: venueAbi, functionName: "accountView", args: [account, asset] }),
     elysium ? pub.readContract({ address: net.venue, abi: venueAbi, functionName: "linkOf", args: [account] }) : null,
     hl ? permission().catch(() => undefined) : null, // undefined: Hyperliquid didn't answer
+    hl ? feeApproved().catch(() => undefined) : true,
     hl ? loadMarket() : null,
   ]);
   const linked = elysium && !/^0x0+$/.test(link);
   lastEquity = Math.max(0, num(view.equity));
   const funded = lastEquity > 0;
-  const approved = !hl || (!!perm && perm.validUntil > Date.now());
+  const approved = !hl || (!!perm && perm.validUntil > Date.now() && feeOk === true);
   const ready = agent && approved;
   $("#stepFund").classList.toggle("done", funded);
   $("#stepAgent").classList.toggle("done", ready);
@@ -338,7 +371,7 @@ async function showOpen() {
   $("#fundNote").textContent = funded ? `The account holds ${money(lastEquity)}.` : hl ? "The Hyperliquid account is empty. Deposit USDC on Hyperliquid, then come back." : "The Hyperliquid account is empty.";
   if (setHtml($("#fundActions"), net.testVenue ? `<button type="button" id="addFunds">Add $1,000 of test funds</button>` : hl && !funded ? `<a class="btn" href="${esc(hl.app + "/portfolio")}" target="_blank" rel="noopener">Deposit on Hyperliquid</a>` : ""))
     $("#addFunds")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("fund", [account, net.assets[st.coin], 1000n * 10n ** 18n], net.venue, venueAbi)));
-  const [note, buttons] = agentStep({ agent, linked, funded, perm, approved });
+  const [note, buttons] = agentStep({ agent, linked, funded, perm, feeOk, approved });
   $("#agentNote").textContent = note;
   if (setHtml($("#agentActions"), buttons)) {
     $("#approve")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("setAgent", [account, net.skyfloor, true], net.venue, venueAbi)));
@@ -352,9 +385,10 @@ async function showOpen() {
 
 // On a running plan: anything that stops Skyfloor from trading, before it matters.
 async function permWarn() {
-  const [agent, perm] = await Promise.all([
+  const [agent, perm, feeOk] = await Promise.all([
     pub.readContract({ address: net.venue, abi: venueAbi, functionName: "isAgent", args: [account, net.skyfloor] }),
     permission().catch(() => undefined),
+    feeApproved().catch(() => undefined),
   ]);
   const left = perm ? perm.validUntil - Date.now() : 0;
   let text = "", bad = true, buttons = "";
@@ -366,6 +400,9 @@ async function permWarn() {
       ? `Skyfloor's approval on Hyperliquid ended on ${date(perm.validUntil)}. Until you renew it, Skyfloor can't trade and the floor isn't being held.`
       : "Skyfloor isn't approved on your Hyperliquid account, so it can't trade and the floor isn't being held. Approve it again: your wallet signs a message, with no gas.";
     buttons = `<button type="button" class="go" id="planApprove">${perm ? "Renew the approval" : "Approve on Hyperliquid"}</button>`;
+  } else if (feeOk === false) {
+    text = "Skyfloor's fee isn't approved on your Hyperliquid account anymore, so Hyperliquid refuses its orders and the floor isn't being held. Approve it again: your wallet signs a message, with no gas.";
+    buttons = `<button type="button" class="go" id="planApprove">Approve the fee</button>`;
   } else if (perm && left < RENEW_DAYS * HL.DAY) {
     bad = false;
     text = `Skyfloor's approval on Hyperliquid ends on ${date(perm.validUntil)}. Renew it before then to keep the floor held.`;
@@ -482,7 +519,9 @@ if (!net) {
   $("#where").innerHTML = `Skyfloor contract on ${esc(net.name)}: <span class="addr">${esc(net.skyfloor)}</span>`;
   if (net.testVenue) {
     // the demo: the real contract and rule, on test money that follows Hyperliquid's prices
-    $("#connectCard").querySelector("p").textContent = "This is the demo: Skyfloor's real contract and rule, trading test money at Hyperliquid's live prices. Connect any wallet; you'll get test dollars to try a plan with.";
+    const rate = await pub.readContract({ address: net.venue, abi: V.parseAbi(["function feeRate() view returns (uint256)"]), functionName: "feeRate" }).then(num, () => 0);
+    const fees = rate > 0 ? ` Each trade pays ${+(rate * 100).toFixed(3)}% in fees, as it would for real${Math.abs(rate - 0.0007) < 1e-9 ? ": Hyperliquid's 0.045% and Skyfloor's 0.025%" : ""}.` : "";
+    $("#connectCard").querySelector("p").textContent = "This is the demo: Skyfloor's real contract and rule, trading test money at Hyperliquid's live prices. Connect any wallet; you'll get test dollars to try a plan with." + fees;
   }
   const h = net.venueKind === "elysium" && net.hyperliquid;
   if (h && /^https:\/\//.test(h.api) && ["Mainnet", "Testnet"].includes(h.chain))

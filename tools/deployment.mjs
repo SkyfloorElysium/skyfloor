@@ -29,6 +29,8 @@ const venueAbi = parseAbi([
   "function trader() view returns (address)",
   "function registrar() view returns (address)",
   "function markets() view returns (uint32[])",
+  "function builder() view returns (address)",
+  "function builderFee() view returns (uint16)",
 ]);
 const demoAbi = parseAbi(["function feeder() view returns (address)"]);
 const HL = {
@@ -88,6 +90,8 @@ export async function readDeployment({ rpc, skyfloor, fromBlock }) {
     venue,
     registrar: getAddress(await read(venue, venueAbi, "registrar")),
     markets: (await read(venue, venueAbi, "markets")).map(Number),
+    builder: getAddress(await read(venue, venueAbi, "builder")),
+    builderFee: Number(await read(venue, venueAbi, "builderFee")),
     maxExposure: await read(skyfloor, skyAbi, "maxExposure"),
     fromBlock: fromBlock !== undefined ? Number(fromBlock) : Number(await deployedAt(client, skyfloor)),
   };
@@ -202,6 +206,9 @@ async function main() {
   console.log(`${entry.name}: Skyfloor ${d.skyfloor}, venue ${d.venue}, registrar ${d.registrar}`);
   console.log(`  markets ${Object.entries(entry.assets).map(([n, id]) => `${n} ${id}`).join(", ")}; from block ${d.fromBlock}; position limit ${d.maxExposure / 10n ** 18n} USD`);
   console.log(`  Users approve ${d.registrar} on Hyperliquid. Check it is the signer you run or chose.`);
+  console.log(d.builderFee
+    ? `  Skyfloor's fee: ${d.builderFee / 1000}% of each fill, to the builder ${d.builder}. Check it is your address, holding 100 USDC on Hyperliquid.`
+    : "  No builder code: Skyfloor charges no fee.");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main().catch((e) => { console.error(e.shortMessage || e.message); process.exit(1); });

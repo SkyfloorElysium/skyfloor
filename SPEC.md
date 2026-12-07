@@ -91,7 +91,11 @@ Hyperliquid's API answers browsers from any site (CORS `*`), so the app calls it
 
 ## Fees
 
-Open. Kinetiq's docs say fills belong to the user's account at the user's own fee tier. If the lane passes Hyperliquid builder codes, Skyfloor charges a small builder fee per order (the simulator assumes 0.02%); otherwise the fee is charged on Elysium per plan.
+Skyfloor's fee is a Hyperliquid builder code: 0.025% of every fill, on top of Hyperliquid's own fees, collected by Hyperliquid for Skyfloor's builder address. The address and the rate are fixed in the venue at deployment (`SKYFLOOR_BUILDER`, `SKYFLOOR_BUILDER_FEE` in tenths of a basis point, at most Hyperliquid's 0.1% cap on perps), and every order the venue sends carries them. The account approves the fee once on Hyperliquid (`ApproveBuilderFee`, signed by the owner's wallet, no gas), in the same step as Skyfloor's agent; the app reads the rate from the venue and asks for exactly that. Hyperliquid refuses an order whose fee is above what the account approved, and never charges more. If the owner withdraws the approval, orders come back refused: the app says so on the running plan, and keepers back off the account until it is approved again. The builder address needs 100 USDC in its Hyperliquid perps account to collect, and claims through Hyperliquid's referral rewards.
+
+The rate sits where the large apps on Hyperliquid sit. On CoinGecko's top ten builders by revenue (data from May 25, 2026): Phantom and Infinex 0.05%, Based 0.025%, PVP 0.038%, MetaMask 0.1%, Mass 0.055%, Tread.fi 0.02%, Insilico and Axiom 0.01%, Dreamcash 0%. Trading bots charge 0.035% to 0.1% a fill. Skyfloor trades more often than a person would, since every rebalance is a fill, so it takes the rate of the busiest of them, Based: on a $1,000 Balanced plan, the opening $2,000 order pays $0.50 to Skyfloor beside Hyperliquid's $0.90 taker fee. The simulator, the demo venue and the app count it; the live paper test keeps the 0.02% it was started with.
+
+Whether the lane carries builder codes is open: HyperEVM's CoreWriter limit order has no such field, and `IElysiumLane.sendIntentWithBuilder` is a guess. Without it, the venue deploys without a builder and Skyfloor charges nothing until there is a way.
 
 ## What Kinetiq has published, and what it hasn't
 
@@ -107,7 +111,7 @@ Still missing, and assumed in `IElysiumLane.sol` until it is out:
 - whether lane intents take CoreWriter's action encoding, with immediate-or-cancel, reduce-only and client order ids
 - the callback's format, and whether it carries the HyperCore block of the fill (that would let `validAfter` use block heights instead of seconds)
 - how a contract reads the block stamp on market data
-- whether builder codes ride along with lane orders
+- whether builder codes ride along with lane orders (`sendIntentWithBuilder`; see Fees)
 - who may bind an account: whether the lane needs the account's own consent to bind it to a contract, or only the signer's approval on Hyperliquid (see Shared signers)
 - which address each account approves on HyperCore. An agent maps back to a single account there (`userRole` answers an agent with one user), so one registrar address can't be every account's agent: the lane has to give each bound account an agent of its own, and say where a dapp reads it (see One agent per account)
 - whether the lane can call a contract back within `sendIntent` itself; the venue records an order once `sendIntent` returns its nonce, so a result delivered before then would be dropped and Skyfloor would wait out `orderTimeout`

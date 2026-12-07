@@ -32,10 +32,11 @@ contract ElysiumLink is IElysiumLaneCallback {
         lane_.bind(account_, registrar);
     }
 
-    /// @notice Sends a CoreWriter action for this account through the lane; returns the intent's nonce.
-    function send(bytes calldata action) external returns (uint64) {
+    /// @notice Sends a CoreWriter action for this account through the lane, with `builder`'s code on it
+    ///         unless that is zero; returns the intent's nonce.
+    function send(bytes calldata action, address builder, uint16 builderFee) external returns (uint64) {
         if (msg.sender != venue) revert NotVenue();
-        return lane.sendIntent(action);
+        return builder == address(0) ? lane.sendIntent(action) : lane.sendIntentWithBuilder(action, builder, builderFee);
     }
 
     /// @inheritdoc IElysiumLaneCallback
