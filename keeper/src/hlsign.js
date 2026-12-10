@@ -87,13 +87,15 @@ export function orderResult(res) {
 }
 
 // Places orders signed by `agent`. Nonces are per signer and must rise, so the caller passes its own.
-export async function placeOrders({ api, agent, wires, builder = null, nonce, mainnet, fetch: f = fetch }) {
+// With `expiresAfter` (unix milliseconds) Hyperliquid drops the action if it arrives later: an order the
+// contract has stopped waiting for (its orderTimeout) can then never land on top of the next one.
+export async function placeOrders({ api, agent, wires, builder = null, nonce, expiresAfter = null, mainnet, fetch: f = fetch }) {
   const action = orderAction(wires, "na", builder);
-  const signature = await signL1(agent, action, { nonce, mainnet });
+  const signature = await signL1(agent, action, { nonce, expiresAfter, mainnet });
   const res = await f(api.replace(/\/$/, "") + "/exchange", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, nonce, signature, vaultAddress: null }),
+    body: JSON.stringify({ action, nonce, signature, vaultAddress: null, ...(expiresAfter !== null && { expiresAfter }) }),
   });
   if (!res.ok) throw new Error(`Hyperliquid answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();

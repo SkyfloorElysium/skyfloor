@@ -249,6 +249,7 @@ $("#changeBtn").addEventListener("click", () => {
   if (changing && planNow) { Object.assign(st, planNow); paintForm(); planNote(); }
 });
 let planNow = null;
+let feedCoin = null; // the last plan's market: its activity stays on screen after it stops, to show how the sell went
 
 // Wallet and chain
 async function connect() {
@@ -355,6 +356,7 @@ async function showOpen() {
   if (mode !== "open") { mode = "open"; changing = false; $("#changeSlot").hidden = true; placeForm($("#stepPlan"), false); }
   $("#openCard").hidden = false;
   $("#planCard").hidden = true;
+  if (feedCoin) feed(feedCoin).catch(() => {});
   const asset = net.assets[st.coin];
   const elysium = net.venueKind === "elysium";
   const [agent, view, link, perm, feeOk] = await Promise.all([
@@ -474,6 +476,7 @@ async function showPlan(pos) {
     $("#alertsRow").hidden = false;
     $("#alertsLink").href = `https://t.me/${net.alertsBot}?start=${account}`;
   }
+  feedCoin = coin;
   await feed(coin);
 }
 
@@ -483,6 +486,9 @@ async function feed(coin) {
   const events = await pub.getContractEvents({ address: net.skyfloor, abi: skyAbi, args: { account }, fromBlock: BigInt(net.fromBlock || 0) });
   const recent = events.slice(-60).reverse();
   await Promise.all([...new Set(recent.map((e) => e.blockNumber))].filter((b) => !times.has(b)).map(async (b) => times.set(b, Number((await pub.getBlock({ blockNumber: b })).timestamp))));
+  // close(true) sends its sell without a Rebalanced event: a settled order with no Rebalanced before it
+  // is that sell, after which nobody tries again.
+  const ruled = new Set(events.filter((e) => e.eventName === "Rebalanced").map((e) => String(e.args.cloid)));
   $("#feed").innerHTML = recent.map((e) => {
     const a = e.args, when = new Date((times.get(e.blockNumber) || 0) * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     let k = "", head = "", text = "";
@@ -493,11 +499,13 @@ async function feed(coin) {
       head = target === 0 ? "Landed on the floor" : target < expo ? "Trimming" : expo === 0 ? "Opening" : "Adding";
       text = `${a.isBuy ? "buying" : "selling"} ${qty(num(a.size))} ${coin}, toward a ${money(target)} position.`;
     } else if (e.eventName === "OrderSettled") {
+      const stopSell = !ruled.has(String(a.cloid));
       k = a.ok ? "fill" : "miss";
-      head = a.ok ? "Filled" : "Order missed its limit";
-      text = a.ok ? `${num(a.filled) >= 0 ? "bought" : "sold"} ${qty(num(a.filled))} ${coin}.` : "Skyfloor will try again on the next reading.";
+      head = a.ok ? (stopSell ? "Position sold" : "Filled") : stopSell ? "The sell missed its limit" : "Order missed its limit";
+      text = a.ok ? `${num(a.filled) >= 0 ? "bought" : "sold"} ${qty(num(a.filled))} ${coin}.`
+        : stopSell ? "the position is still open, and the plan is stopped. Close it on Hyperliquid." : "Skyfloor will try again on the next reading.";
     } else if (e.eventName === "FloorRaised") { k = "floor"; head = "Floor raised"; text = `to ${money(num(a.floor))}.`; }
-    else if (e.eventName === "Closed") { k = "close"; head = "Plan stopped"; text = a.flatten ? "and the position sold." : "The position stays."; }
+    else if (e.eventName === "Closed") { k = "close"; head = "Plan stopped"; text = a.flatten ? "a sell for the whole position is on its way." : "The position stays."; }
     else if (e.eventName === "Reset") { k = "floor"; head = "Plan restarted"; text = `floor ${money(num(a.floor))} on ${money(num(a.equity))}.`; }
     return `<li class="k-${k}"><time>${esc(when)}</time><span><b>${esc(head)}</b>: ${esc(text)}</span></li>`;
   }).join("") || `<li><span>Nothing yet.</span></li>`;

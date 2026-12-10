@@ -151,6 +151,7 @@ async def mock_flow(page, cfg, hl):
     await page.click("#flatten")
     await expect(page.locator("#openCard")).to_be_visible(timeout=10000)
     await expect(page.locator("#title")).to_have_text("Open a Skyfloor plan")
+    await expect(page.locator("#feed")).to_contain_text("Position sold", timeout=10000)  # how the stop's sell went
 
 async def elysium_flow(page, cfg, hl):
     await expect(page.locator("#net")).to_have_text("Local Elysium test chain")
@@ -239,7 +240,9 @@ async def elysium_flow(page, cfg, hl):
     node("mark", cfg, "38")
     await page.click("#flatten")
     await expect(page.locator("#openCard")).to_be_visible(timeout=10000)
+    await expect(page.locator("#feed")).to_contain_text("a sell for the whole position is on its way", timeout=10000)
     assert node("settle", cfg) == "settled 3"  # the sell reaches HyperCore
+    await expect(page.locator("#feed")).to_contain_text("Position sold", timeout=10000)
 
 async def scenario(kind):
     www = tempfile.mkdtemp()

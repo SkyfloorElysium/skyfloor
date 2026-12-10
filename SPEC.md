@@ -114,6 +114,7 @@ Still missing, and assumed in `IElysiumLane.sol` until it is out:
 - whether builder codes ride along with lane orders (`sendIntentWithBuilder`; see Fees)
 - who may bind an account: whether the lane needs the account's own consent to bind it to a contract, or only the signer's approval on Hyperliquid (see Shared signers)
 - which address each account approves on HyperCore. An agent maps back to a single account there (`userRole` answers an agent with one user), so one registrar address can't be every account's agent: the lane has to give each bound account an agent of its own, and say where a dapp reads it (see One agent per account)
+- whether an intent expires: whether a contract can give it a deadline, as Hyperliquid's own `expiresAfter` does, after which it never executes. Skyfloor stops waiting for an order after `orderTimeout` and may send the next one; an intent that executes later than that lands on top of it (SECURITY.md, Known limits). Skyfloor's own signer sets `expiresAfter` for this reason
 - whether the lane can call a contract back within `sendIntent` itself; the venue records an order once `sendIntent` returns its nonce, so a result delivered before then would be dropped and Skyfloor would wait out `orderTimeout`
 - whether an intent can be a trigger order (HyperCore's stop-market) and a cancel by client order id. With both, each plan could keep a reduce-only stop resting on HyperCore at the price where its cushion runs out (for a long, the mark less the cushion divided by the position's size), moved with every rebalance. It would fire inside HyperCore's own engine, without waiting on Elysium, the lane or a keeper, and still fire while any of them is down. In a true gap it fills at the next price, like any stop, so it narrows the gap risk rather than removing it.
 
@@ -124,5 +125,5 @@ Before money is at stake, the strategy runs forward on live prices. `site/data/p
 ## Next
 
 1. Fit `IElysiumLane.sol` to Kinetiq's interfaces once they are out, and deploy to Elysium testnet.
-2. Before any money goes in: Kinetiq's answer on who may bind an account (Shared signers), and an outside review of the contracts, the venue and the app.
+2. Before any money goes in: Kinetiq's answer on who may bind an account (Shared signers), and an outside review of the contracts, the venue and the app, starting from SECURITY.md.
 3. Mainnet with conservative limits.

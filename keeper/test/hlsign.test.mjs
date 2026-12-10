@@ -92,6 +92,15 @@ test("placeOrders posts the signed action, and the answer is read as a fill, a r
   const sig = body.signature.r + body.signature.s.slice(2) + body.signature.v.toString(16);
   assert.equal(await recoverTypedDataAddress({ ...td, signature: sig }), agent.address);
 
+  // With an expiry: sent beside the action, and part of what the agent signs
+  await placeOrders({ api: "https://hl.test/", agent, wires, nonce: 1764720000000, expiresAfter: 1764720003000, mainnet: true, fetch });
+  const late = sent[1].body;
+  assert.deepEqual(Object.keys(late), ["action", "nonce", "signature", "vaultAddress", "expiresAfter"]);
+  assert.equal(late.expiresAfter, 1764720003000);
+  const td2 = phantomAgent(actionHash(late.action, { nonce: late.nonce, expiresAfter: late.expiresAfter }), true);
+  assert.equal(await recoverTypedDataAddress({ ...td2, signature: late.signature.r + late.signature.s.slice(2) + late.signature.v.toString(16) }), agent.address);
+  assert.notEqual(late.signature.r, body.signature.r, "the expiry changes the signature");
+
   assert.deepEqual(orderResult({ status: "ok", response: { type: "order", data: { statuses: [{ error: "Order could not immediately match against any resting orders." }] } } }), { ok: false, filled: "0", error: "Order could not immediately match against any resting orders." });
   assert.deepEqual(orderResult({ status: "ok", response: { type: "order", data: { statuses: [{ resting: { oid: 9 } }] } } }), { ok: true, filled: "0", resting: 9 });
   assert.deepEqual(orderResult({ status: "err", response: "User or API Wallet 0xabc does not exist." }), { ok: false, filled: "0", error: "User or API Wallet 0xabc does not exist." });

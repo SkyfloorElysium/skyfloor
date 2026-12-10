@@ -113,20 +113,23 @@ for (const chainId of [421614, 31337]) {
 // The throwaway agent trades for nobody, so Hyperliquid refuses the order, naming the signer it recovered.
 const { agentKey, orderResult, orderWire, placeOrders } = await import("../keeper/src/hlsign.js");
 for (const mainnet of [false, true]) {
-  for (const code of [null, { b: builder, f: 25 }]) {
+  for (const [code, expires] of [[null, false], [{ b: builder, f: 25 }, false], [{ b: builder, f: 25 }, true]]) {
     const agent = privateKeyToAccount(agentKey(generatePrivateKey(), fresh));
     const me = agent.address.toLowerCase();
+    const nonce = Date.now();
     const res = await placeOrders({
       api: mainnet ? MAIN : TEST,
       agent,
       wires: [orderWire({ asset: 0, isBuy: true, limitPx: 10_000n * 10n ** 8n, sz: 100_000n, reduceOnly: false, tif: "Ioc", cloid: 1n })],
       builder: code,
-      nonce: Date.now(),
+      nonce,
+      expiresAfter: expires ? nonce + 60_000 : null,
       mainnet,
     });
     const r = orderResult(res);
     const named = (String(r.error).match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase());
-    check(`an order${code ? " with Skyfloor's builder code" : ""} signed by an agent on ${mainnet ? "mainnet" : "testnet"}: Hyperliquid read the agent`, !r.ok && (named.length ? named.includes(me) : null), `${r.error} (agent ${me})`);
+    const what = [code && "Skyfloor's builder code", expires && "an expiry"].filter(Boolean).join(" and ");
+    check(`an order${what ? ` with ${what}` : ""} signed by an agent on ${mainnet ? "mainnet" : "testnet"}: Hyperliquid read the agent`, !r.ok && (named.length ? named.includes(me) : null), `${r.error} (agent ${me})`);
   }
 }
 
