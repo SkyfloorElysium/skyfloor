@@ -175,6 +175,11 @@ async function feeApproved() { // whether the account approved Skyfloor's fee on
   if (!builder.fee) return true;
   return (await hlGet("fee", hlTtl() * (mode === "plan" ? 4 : 1), () => HL.builderFeeOf(hl.api, account, builder.address))) >= builder.fee;
 }
+async function withdrawFee() {
+  await venueTerms();
+  await HL.approveBuilderFee({ api: hl.api, chain: hl.chain, chainId: await wallet.getChainId(), builder: builder.address, fee: 0, sign: (td) => wallet.signTypedData(td) });
+  hlCache.delete("fee");
+}
 const feeText = () => (builder?.fee ? `Skyfloor's fee is ${HL.feeRate(builder.fee)} of each trade it makes, paid on Hyperliquid, which never charges more than you approved.` : "");
 // Signs what Hyperliquid still needs: Skyfloor's agent (new, ended or ending soon), its fee, or both.
 async function approveOnHyperliquid(msgEl) {
@@ -341,7 +346,9 @@ function agentStep({ agent, linked, funded, perm, feeOk, approved }) {
     return [lead + what + fee, `<button type="button" id="approveHL">Approve on Hyperliquid</button>`];
   }
   const soon = perm.validUntil - Date.now() < RENEW_DAYS * HL.DAY;
-  return [`Ready. Skyfloor can place and cancel orders on your Hyperliquid account until ${date(perm.validUntil)}, and nothing else. You can revoke it on Hyperliquid's API page at any time.` + fee, soon ? `<button type="button" id="approveHL">Renew the approval</button>` : ""];
+  // Hyperliquid has no page for fee approvals, so the app withdraws it: a signature, no gas
+  const withdraw = builder?.fee ? `<button type="button" class="quiet" id="withdrawFee">Withdraw the fee approval</button>` : "";
+  return [`Ready. Skyfloor can place and cancel orders on your Hyperliquid account until ${date(perm.validUntil)}, and nothing else. You can revoke it on Hyperliquid's API page at any time.` + fee, (soon ? `<button type="button" id="approveHL">Renew the approval</button>` : "") + withdraw];
 }
 
 async function showOpen() {
@@ -378,6 +385,7 @@ async function showOpen() {
     $("#linkBtn")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => send("link", [], net.venue, venueAbi, V.parseUnits(String(net.resultsEscrow || 0), 18))));
     $("#rebindBtn")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), rebind, "Bound again."));
     $("#approveHL")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), () => approveOnHyperliquid($("#openMsg")), "Approved on Hyperliquid."));
+    $("#withdrawFee")?.addEventListener("click", (e) => act(e.target, $("#openMsg"), withdrawFee, "Fee approval withdrawn. Skyfloor can't trade this account until you approve it again."));
   }
   openGate = ready && funded;
   planNote();

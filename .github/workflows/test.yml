@@ -145,3 +145,5 @@ jobs:
           python3 e2e/live.py
       - name: deployments.json comes from the chain (tools/deployment.mjs against a local deployment)
         run: node --test test/deployment.test.mjs
+      - name: The Elysium check, before and after precompiles answer (tools/elysium-check.mjs)
+        run: node --test test/elysium-check.test.mjs

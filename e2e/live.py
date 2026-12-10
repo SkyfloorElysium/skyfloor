@@ -57,7 +57,7 @@ class FakeHyperliquid:
         a = body.get("action") or {}
         problems = [k for k, ok in [
             ("chain", a.get("hyperliquidChain") == "Testnet"), ("signing chain", a.get("signatureChainId") == "0x7a69"),
-            ("builder", a.get("builder") == self.builder), ("rate", a.get("maxFeeRate") == "0.025%"),
+            ("builder", a.get("builder") == self.builder), ("rate", a.get("maxFeeRate") in ("0.025%", "0%")),
             ("nonce", body.get("nonce") == a.get("nonce")), ("vault", body.get("vaultAddress", "missing") is None),
             ("keys", sorted(body) == ["action", "nonce", "signature", "vaultAddress"]),
         ] if not ok]
@@ -66,8 +66,8 @@ class FakeHyperliquid:
             self.errors.append(f"bad fee approval ({', '.join(problems)}): {body}")
             return {"status": "err", "response": "bad fee approval"}
         self.fees.append(body)
-        self.max_fee = 25
-        node("approve-builder-fee", self.cfg, self.user, self.builder, "25")  # HyperCore now takes the fee on its orders
+        self.max_fee = 25 if a["maxFeeRate"] == "0.025%" else 0  # "0%" withdraws it
+        node("approve-builder-fee", self.cfg, self.user, self.builder, str(self.max_fee))  # HyperCore follows
         return {"status": "ok", "response": {"type": "default"}}
 
     def approve(self, body):
@@ -180,6 +180,14 @@ async def elysium_flow(page, cfg, hl):
     await expect(page.locator("#agentNote")).to_contain_text("Skyfloor's fee is 0.025% of each trade it makes")
     await expect(page.locator("#stepAgent")).to_have_class("done")
     assert len(hl.approvals) == 1 and len(hl.fees) == 1, hl.errors
+    # The fee approval withdrawn from the app (Hyperliquid has no page for it), then given again
+    await page.click("#withdrawFee")
+    await expect(page.locator("#openMsg")).to_contain_text("Fee approval withdrawn", timeout=10000)
+    await expect(page.locator("#agentNote")).to_contain_text("Now approve Skyfloor's fee on Hyperliquid", timeout=10000)
+    assert hl.max_fee == 0 and hl.fees[-1]["action"]["maxFeeRate"] == "0%", hl.errors
+    await page.click("#approveHL")
+    await expect(page.locator("#agentNote")).to_contain_text("Ready. Skyfloor can place", timeout=10000)
+    assert len(hl.approvals) == 1 and len(hl.fees) == 3, "only the fee was signed again"
     await expect(page.locator("#open")).to_be_disabled()  # still on isolated margin
 
     hl.setting = {"type": "cross", "value": 3}
@@ -221,12 +229,12 @@ async def elysium_flow(page, cfg, hl):
     if SHOTS: await page.screenshot(path=os.path.join(SHOTS, "live-elysium-renew.png"), full_page=True)
     await page.click("#planApprove")
     await expect(page.locator("#permMsg")).to_be_hidden(timeout=10000)
-    assert len(hl.approvals) == 2 and len(hl.fees) == 1, hl.errors
+    assert len(hl.approvals) == 2 and len(hl.fees) == 3, hl.errors
     hl.max_fee = 0  # the fee approval withdrawn on Hyperliquid
     await expect(page.locator("#permMsg")).to_contain_text("Skyfloor's fee isn't approved on your Hyperliquid account anymore", timeout=20000)
     await page.click("#planApprove")
     await expect(page.locator("#permMsg")).to_be_hidden(timeout=10000)
-    assert len(hl.approvals) == 2 and len(hl.fees) == 2, "only the fee is signed again"
+    assert len(hl.approvals) == 2 and len(hl.fees) == 4, "only the fee is signed again"
 
     node("mark", cfg, "38")
     await page.click("#flatten")

@@ -41,4 +41,6 @@ export const watchVenueAbi = parseAbi([
   "function accountView(address account, uint32 asset) view returns ((int256 equity, int256 size, uint256 markPx, uint256 time))",
   "function isAgent(address account, address agent) view returns (bool)",
   "function registrar() view returns (address)",
+  "function builder() view returns (address)",
+  "function builderFee() view returns (uint16)",
 ]);

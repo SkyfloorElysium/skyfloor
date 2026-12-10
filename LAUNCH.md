@@ -8,6 +8,7 @@ The order of things on the day Skyfloor goes live, so nothing is done from memor
 - The registrar is decided: Kinetiq's managed signer, if binding needs the account's own consent, or a signer of Skyfloor's own that signs only its links' intents.
 - Each account approves an agent of its own (SPEC.md, One agent per account): two test accounts asked to approve must be shown two different addresses.
 - The weekly Hyperliquid API check is green (or run `node tools/hl-check.mjs` from a machine that reaches Hyperliquid).
+- The Elysium precompiles check is green with the precompiles answering (`tools/elysium-check.mjs`, pointed at the network with `--rpc` and `--chain-id`): it gives the market ids `SKYFLOOR_MARKETS` takes there.
 - Skyfloor's fee: the lane carries builder codes (SPEC.md, Fees), and the builder address is one the team holds the key to offline, with 100 USDC in its Hyperliquid perps account so it can collect. Without builder codes in the lane, leave `SKYFLOOR_BUILDER` unset and Skyfloor charges nothing.
 
 ## 2. Deploy

@@ -86,6 +86,8 @@ if (cmd === "setup") {
   if (skyfloor.toLowerCase() !== next.toLowerCase()) throw new Error("Skyfloor didn't land where the venue expects it");
   await call(pub, wallet, hc, "MockHyperCore", "list", [159, 2, 400_000n]); // HYPE at $40
   await call(pub, wallet, hc, "MockHyperCore", "list", [0, 5, 900_000n]); // BTC at $90,000
+  await call(pub, wallet, hc, "MockHyperCore", "name", [159, "HYPE"]);
+  await call(pub, wallet, hc, "MockHyperCore", "name", [0, "BTC"]);
   await call(pub, wallet, hc, "MockHyperCore", "fund", [user.address, 1000n * 10n ** 6n]);
   // Hyperliquid's API is played by the test itself, at a host that doesn't exist (e2e/live.py)
   const hyperliquid = { api: "https://api.hyperliquid.test", app: "https://app.hyperliquid.test", chain: "Testnet" };

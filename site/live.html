@@ -54,6 +54,7 @@ button:hover:not(:disabled){border-color:var(--sky)}
 button:focus-visible{outline:2px solid var(--sf);outline-offset:2px}
 button:disabled{opacity:.55;cursor:default}
 button.go{background:var(--sf);border-color:var(--sf);color:#fff}
+button.quiet{border-color:transparent;background:none;padding:0 4px;text-decoration:underline;text-underline-offset:3px;color:var(--muted)}
 .steps{list-style:none;margin:0;padding:0;display:grid;gap:12px;counter-reset:s}
 .steps li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 14px;align-items:start;counter-increment:s;padding:14px 0;border-top:1px solid var(--rule)}
 .steps li::before{content:counter(s);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--panel);border:1px solid var(--rule)}

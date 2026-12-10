@@ -5,7 +5,7 @@
 // contract's events and Hyperliquid's list of approvals, so anyone may watch any account.
 import { formatEther, getAddress, isAddress } from "viem";
 import { watchAbi, watchVenueAbi } from "./abi.js";
-import { approvalUntil } from "./hl.js";
+import { approvalUntil, builderFeeOf } from "./hl.js";
 
 const DAY = 86_400_000;
 export const WARN_DAYS = [21, 7, 1]; // before an approval ends
@@ -36,7 +36,8 @@ export function createAlerts({
   address, // the Skyfloor contract
   send, // (chat, text) => Promise
   store, // { data, save() }: what must survive a restart
-  hyperliquid, // optional { api, registrar?, fetch? }: warn before approvals end
+  hyperliquid, // optional { api, registrar?, builder?, fetch? }: warn before approvals end, and when the
+  // fee approval is missing; builder is { address, fee } or false, read from the venue when not given
   admin, // optional chat id whose /broadcast message goes to every watching chat, for emergencies
   markets = MARKETS,
   appUrl = "https://skyfloorelysium.github.io/skyfloor/live.html",
@@ -54,6 +55,7 @@ export function createAlerts({
   d.plans ??= {}; // account => what the alerts know about its plan, and have already said
   let venue = null;
   let registrar = hyperliquid?.registrar ?? null;
+  let builder = hyperliquid?.builder ?? null;
 
   const market = (asset) => markets[Number(asset)] ?? `market ${asset}`;
   const chatsOf = (account) => d.watch[account] || [];
@@ -150,9 +152,28 @@ export function createAlerts({
         return;
       }
     }
-    const until = await approvalUntil(hyperliquid.api, account, registrar, hyperliquid.fetch);
+    if (builder === null) {
+      try {
+        const v = await venueAddress();
+        const [b, fee] = await Promise.all(["builder", "builderFee"].map((functionName) => publicClient.readContract({ address: v, abi: watchVenueAbi, functionName })));
+        builder = Number(fee) > 0 ? { address: b, fee: Number(fee) } : false;
+      } catch {
+        builder = false; // a venue without Skyfloor's fee
+      }
+    }
+    const [until, fee] = await Promise.all([
+      approvalUntil(hyperliquid.api, account, registrar, hyperliquid.fetch),
+      builder ? builderFeeOf(hyperliquid.api, account, builder.address, hyperliquid.fetch) : null,
+    ]);
     p.checkedApproval = now();
     const who = short(account), before = p.approval;
+    if (builder && fee < builder.fee && !p.feeWarned) {
+      p.feeWarned = true;
+      await tell(account, `${who}: Skyfloor's fee isn't approved on this Hyperliquid account, so Hyperliquid refuses its orders and the floor isn't being held. Approve it in the app: ${appUrl}`);
+    } else if (builder && fee >= builder.fee && p.feeWarned) {
+      p.feeWarned = false;
+      await tell(account, `${who}: Skyfloor's fee is approved on Hyperliquid again, so it can trade.`);
+    }
     p.approval = until;
     if (p.warned && before && until > before + DAY) {
       p.warned = null;

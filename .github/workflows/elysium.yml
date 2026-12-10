@@ -1,0 +1,63 @@
+name: Elysium precompiles check
+
+# Watches Elysium testnet for HyperCore's read precompiles and, once they answer, checks them the way
+# Skyfloor's venue reads them, against Hyperliquid's own API (tools/elysium-check.mjs). Green while they
+# don't answer yet; the first time they do, it opens an issue with the report.
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/elysium-check.mjs
+      - contracts/src/elysium/CoreRead.sol
+      - contracts/script/CoreReadProbe.sol
+      - .github/workflows/elysium.yml
+
+permissions:
+  contents: read
+  issues: write # the issue the first time the precompiles answer
+
+concurrency:
+  group: elysium-check
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build the probe contract
+        working-directory: contracts
+        run: forge build script/CoreReadProbe.sol
+      - name: Check Elysium testnet
+        run: node tools/elysium-check.mjs --status elysium-status.json
+      - name: Open an issue the first time they answer
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f elysium-status.json ] || exit 0
+          [ "$(node -p 'require("./elysium-status.json").live')" = true ] || exit 0
+          title="HyperCore's read precompiles answer on Elysium testnet"
+          [ -z "$(gh issue list --state all --search "\"$title\" in:title" --json number --jq '.[0].number')" ] || exit 0
+          {
+            echo "@${GITHUB_REPOSITORY_OWNER} the Elysium check found them live. Its report:"
+            echo
+            echo '```'
+            node -p 'require("./elysium-status.json").lines.join("\n")'
+            echo '```'
+            echo
+            echo "Next: fit \`contracts/src/elysium/IElysiumLane.sol\` and \`CoreRead.sol\` to Kinetiq's docs, then deploy to Elysium testnet (LAUNCH.md)."
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > issue.md
+          gh issue create --title "$title" --body-file issue.md

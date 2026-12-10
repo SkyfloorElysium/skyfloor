@@ -17,6 +17,7 @@ contract MockHyperCore {
     }
 
     mapping(uint32 => Perp) public perps;
+    mapping(uint32 => string) public coin; // the market's name, "PERP" until named
     uint32[] public listed;
     mapping(address => int256) public cash; // USD x 1e6
     mapping(address => mapping(uint32 => int64)) public szi;
@@ -28,6 +29,10 @@ contract MockHyperCore {
     function list(uint32 perp, uint8 szDecimals, uint64 markRaw) external {
         if (!perps[perp].listed) listed.push(perp);
         perps[perp] = Perp(true, szDecimals, markRaw);
+    }
+
+    function name(uint32 perp, string calldata c) external {
+        coin[perp] = c;
     }
 
     function setMark(uint32 perp, uint64 markRaw) external {
@@ -78,7 +83,8 @@ contract MockHyperCore {
         if (kind == 0x0a) {
             uint32 perp = abi.decode(input, (uint32));
             _known(perp);
-            return abi.encode(CoreRead.PerpAssetInfo("PERP", 0, perps[perp].szDecimals, 10, false));
+            string memory c = bytes(coin[perp]).length > 0 ? coin[perp] : "PERP";
+            return abi.encode(CoreRead.PerpAssetInfo(c, 0, perps[perp].szDecimals, 10, false));
         }
         if (kind == 0x0f) {
             (uint32 dex, address user) = abi.decode(input, (uint32, address));

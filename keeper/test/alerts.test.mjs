@@ -195,6 +195,32 @@ test("orders that get no answer: one message after three, one when answers come 
   assert.deepEqual(take().map((m) => m.text), ["0x7099…79C8: Hyperliquid answers Skyfloor's orders again."]);
 });
 
+test("a missing fee approval: one message, and one when it is back", { skip }, async () => {
+  const registrar = "0x0000000000000000000000000000000000005161", builder = "0x0000000000000000000000000000000000000B1D";
+  let clock = 1_900_000_000_000, approvedFee = 0;
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.type === "maxBuilderFee") assert.deepEqual(body, { type: "maxBuilderFee", user: owner.address.toLowerCase(), builder: builder.toLowerCase() });
+    const answer = body.type === "extraAgents" ? [{ name: "Skyfloor", address: registrar, validUntil: clock + 170 * DAY }] : approvedFee;
+    return { ok: true, status: 200, json: async () => answer };
+  };
+  const pos = await publicClient.readContract({ address: sky.address, abi: sky.abi, functionName: "positionOf", args: [owner.address] });
+  if (!pos.active) await send(owner, sky.address, sky.abi, "open", [HYPE, 1, plan]);
+  const alerts = createAlerts({ publicClient, address: sky.address, send: deliver, store: { data: {}, save() {} }, hyperliquid: { api: "https://hl.test", registrar, builder: { address: builder, fee: 25 }, fetch }, now: () => clock });
+  await alerts.tick(); // a fresh start catches up quietly
+  await alerts.onMessage(CHAT, `/watch ${owner.address}`);
+  take();
+  await alerts.tick();
+  assert.deepEqual(take().map((m) => m.text), ["0x7099…79C8: Skyfloor's fee isn't approved on this Hyperliquid account, so Hyperliquid refuses its orders and the floor isn't being held. Approve it in the app: https://skyfloorelysium.github.io/skyfloor/live.html"]);
+  clock += 7 * 3600_000;
+  await alerts.tick();
+  assert.deepEqual(take(), [], "said once");
+  approvedFee = 25;
+  clock += 7 * 3600_000;
+  await alerts.tick();
+  assert.deepEqual(take().map((m) => m.text), ["0x7099…79C8: Skyfloor's fee is approved on Hyperliquid again, so it can trade."]);
+});
+
 test("/stop ends the messages; a chat watches at most ten accounts", { skip }, async () => {
   const alerts = createAlerts({ publicClient, address: sky.address, send: deliver, store: memory });
   await alerts.onMessage(CHAT, "/stop");

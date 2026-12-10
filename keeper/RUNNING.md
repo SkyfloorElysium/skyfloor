@@ -29,7 +29,7 @@ Point an uptime monitor (UptimeRobot, Better Stack or any other) at `http://<ser
 
 ## Alerts for plan owners
 
-The app warns about an approval that is about to end, a link that came unbound or orders being refused, but only to someone who opens it. The alerts service sends the same warnings to Telegram: whoever runs a plan opens the bot from the app's link (or sends it `/watch 0x…`) and hears when the plan needs them, and when it lands on its floor or stops.
+The app warns about an approval that is about to end, a missing fee approval, a link that came unbound or orders being refused, but only to someone who opens it. The alerts service sends the same warnings to Telegram: whoever runs a plan opens the bot from the app's link (or sends it `/watch 0x…`) and hears when the plan needs them, and when it lands on its floor or stops.
 
 1. Make a bot with @BotFather and put its token in `.env` as `TELEGRAM_BOT_TOKEN`. Keep `HYPERLIQUID_API` set, so it can warn 21, 7 and 1 days before an approval ends.
 2. `docker compose --profile alerts up -d --build`. Watched accounts live in the `alerts-data` volume and survive restarts and updates.
